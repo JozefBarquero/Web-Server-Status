@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark light">
+  <title>Server Monitor</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="manifest" href="/static/manifest.json">
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div>
+        <h1>Server Status</h1>
+        <p class="subtitle" id="hostname">—</p>
+      </div>
+      <div class="controls">
+        <span class="pill" id="connection">connecting…</span>
+        <button id="theme-toggle" type="button" aria-label="Toggle theme">🌙</button>
+      </div>
+    </header>
+
+    <main class="grid">
+      <section class="card span-2">
+        <h2>System</h2>
+        <ul class="kv">
+          <li><span>OS</span><b>{{OS}}</b></li>
+          <li><span>Kernel</span><b>{{KERNEL}}</b></li>
+          <li><span>CPU</span><b>{{CPU}}</b></li>
+          <li><span>Arch</span><b>{{ARCH}}</b></li>
+        </ul>
+      </section>
+
+      <section class="card">
+        <h2>Load / Uptime</h2>
+        <div class="big" id="load">—</div>
+        <p class="muted">1m · 5m · 15m</p>
+        <ul class="kv">
+          <li><span>Uptime</span><b id="uptime">—</b></li>
+        </ul>
+      </section>
+
+      <section class="card">
+        <h2>CPU &amp; RAM</h2>
+        <div class="meter"><div class="meter-label"><span>CPU</span><b><span id="cpu-usage">0</span>%</b></div><div class="bar"><i id="cpu-bar" style="width:0%"></i></div></div>
+        <div class="meter"><div class="meter-label"><span>RAM</span><b><span id="ram-usage">0</span>%</b></div><div class="bar"><i id="ram-bar" style="width:0%"></i></div></div>
+        <p class="muted" id="ram-detail">—</p>
+      </section>
+
+      <section class="card span-2">
+        <h2>Temperature Sensors</h2>
+        <pre id="temp-data">Loading…</pre>
+      </section>
+
+      <section class="card">
+        <h2>Battery</h2>
+        <div class="big" id="battery">—</div>
+        <p class="muted" id="battery-state">not detected</p>
+      </section>
+
+      <section class="card span-3">
+        <h2>Storage</h2>
+        <ul id="disk-list" class="list"><li>Loading disks…</li></ul>
+      </section>
+
+      <section class="card">
+        <h2>Network</h2>
+        <ul id="net-list" class="list"><li>—</li></ul>
+      </section>
+
+      <section class="card">
+        <h2>SMART</h2>
+        <ul id="smart-list" class="list"><li>not available</li></ul>
+      </section>
+
+      <section class="card">
+        <h2>Top processes</h2>
+        <table class="table">
+          <thead><tr><th>PID</th><th>Name</th><th>CPU</th><th>MEM</th></tr></thead>
+          <tbody id="proc-body"><tr><td colspan="4">Loading…</td></tr></tbody>
+        </table>
+      </section>
+
+      <section class="card span-3">
+        <div class="card-head">
+          <h2>Temperature history</h2>
+          <div class="controls">
+            <select id="history-hours" aria-label="History window">
+              <option value="1">1h</option>
+              <option value="6">6h</option>
+              <option value="24" selected>24h</option>
+              <option value="168">7d</option>
+            </select>
+            <button id="history-refresh" type="button">Refresh</button>
+          </div>
+        </div>
+        <canvas id="history-canvas" height="260" aria-label="Temperature history chart"></canvas>
+        <div id="history-legend" class="legend"></div>
+      </section>
+
+      <section class="card span-3">
+        <div class="card-head">
+          <h2>Recent logs</h2>
+          <div class="controls">
+            <select id="log-source" aria-label="Log source">
+              <option value="system">system</option>
+              <option value="alerts">alerts</option>
+              <option value="access">access</option>
+              <option value="temp">temperature</option>
+            </select>
+            <button id="log-refresh" type="button">Refresh</button>
+          </div>
+        </div>
+        <pre id="log-data" class="logs">—</pre>
+      </section>
+    </main>
+
+    <footer>
+      server-monitor <span id="version">{{VERSION}}</span> · lightweight homelab dashboard
+    </footer>
+  </div>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

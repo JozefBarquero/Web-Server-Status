@@ -1,0 +1,33 @@
+[Unit]
+Description=Server Monitor
+Documentation=https://github.com/example/server-monitor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=server-monitor
+Group=server-monitor
+EnvironmentFile=/etc/server-monitor/env
+# /usr/bin/env keeps `systemd-analyze verify` usable from a checkout while
+# still executing the project's virtualenv interpreter.
+ExecStart=/usr/bin/env /opt/server-monitor/.venv/bin/python /opt/server-monitor/monitor.py --no-gui
+Restart=on-failure
+RestartSec=5
+
+# Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=no
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/var/log/server-monitor /var/lib/server-monitor
+# Access to temperature sensors / disks:
+SupplementaryGroups=video adm
+
+[Install]
+WantedBy=multi-user.target

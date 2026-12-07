@@ -1,0 +1,41 @@
+# server-monitor 2.0 example configuration.
+# Copy to ~/.config/server-monitor/config.toml and chmod 600 (it may hold
+# secrets).  Environment variables override this file; CLI flags override both.
+
+[server]
+bind = "127.0.0.1"
+port = 54001
+tls_cert = ""
+tls_key = ""
+auth_mode = "bearer"        # bearer | basic | none
+auth_token = ""             # prefer MONITOR_AUTH_TOKEN in the environment
+rate_limit_per_min = 60
+
+[alerts]
+threshold_warn = 75.0
+threshold_crit = 85.0
+threshold_emergency = 90.0
+cooldown_seconds = 300
+recovery_margin = 5.0
+channels = ["telegram"]     # telegram, discord, ntfy
+quiet_hours = ""            # e.g. "02:00-08:00"
+
+[telegram]
+token = ""                  # or TG_TOKEN
+chat_id = ""                # or TG_CHAT_ID
+
+[ntfy]
+topic = ""                  # or NTFY_TOPIC
+server = "https://ntfy.sh"
+
+[discord]
+webhook = ""                # or DISCORD_WEBHOOK
+
+[storage]
+enabled = true
+sqlite_path = "/var/lib/server-monitor/history.db"
+retention_days = 30
+
+[logging]
+dir = "/var/log/server-monitor"
+level = "INFO"

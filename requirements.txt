@@ -1,0 +1,4 @@
+psutil>=5.9
+requests>=2.31
+# tomllib is stdlib since 3.11; only needed on older interpreters:
+tomli>=2.0; python_version < "3.11"

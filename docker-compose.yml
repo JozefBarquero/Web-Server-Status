@@ -1,0 +1,32 @@
+services:
+  server-monitor:
+    build: .
+    image: server-monitor:2.0.0
+    container_name: server-monitor
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      MONITOR_LOG_DIR: /var/log/server-monitor
+      MONITOR_SQLITE_PATH: /var/lib/server-monitor/history.db
+    ports:
+      # Host loopback only.  Put Caddy/Nginx in front for LAN/TLS access.
+      - "127.0.0.1:54001:54001"
+    volumes:
+      - server-monitor-logs:/var/log/server-monitor
+      - server-monitor-data:/var/lib/server-monitor
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:54001/healthz', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 3
+      start_period: 3s
+    # Sensors are read-only; add these only if you need SMART data.
+    # devices:
+    #   - /dev/nvme0:/dev/nvme0:ro
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  server-monitor-logs:
+  server-monitor-data:
