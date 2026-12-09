@@ -2,15 +2,19 @@ from __future__ import annotations
 
 from datetime import datetime
 
+import requests
 import responses
 
+import alerts
 from alerts import (
     Alert,
     AlertEngine,
     Channel,
+    DiscordChannel,
     NtfyChannel,
     TelegramBot,
     TelegramChannel,
+    quick_test_notifications,
     send_telegram,
 )
 from collectors import SensorReading
@@ -25,6 +29,23 @@ class Recorder(Channel):
     def send(self, alert: Alert) -> bool:
         self.sent.append(alert)
         return True
+
+
+def test_ntfy_failure_redacts_topic_in_logs(monkeypatch):
+    topic = "my-secret-topic-123"
+    messages: list[str] = []
+
+    def fail(*args, **kwargs):
+        raise requests.ConnectionError(f"failed https://ntfy.sh/{topic}")
+
+    monkeypatch.setattr(alerts.requests, "post", fail)
+    monkeypatch.setattr(alerts.log_alerts, "error",
+                        lambda msg, *args: messages.append(msg % args if args else msg))
+    channel = NtfyChannel(topic)
+    alert = Alert("WARN", "cpu", "Core", 80.0, "hot")
+    assert channel.send(alert) is False
+    assert messages
+    assert all(topic not in message for message in messages)
 
 
 def _reading(value: float, label: str = "Core 0") -> SensorReading:
@@ -185,7 +206,10 @@ def test_monitor_loop_stops(tmp_config, monkeypatch):
 def test_telegram_bot_disabled_without_config(tmp_config):
     bot = TelegramBot(tmp_config)
     assert bot.enabled is False
-    assert bot.start() is None
+    thread = bot.start()
+    assert thread is not None
+    bot.stop()
+    thread.join(timeout=1)
     assert bot.poll_once() == 0
     assert bot.send("hello") is False
 
@@ -256,3 +280,90 @@ def test_telegram_bot_ignores_foreign_chat(tmp_config):
     )
     assert bot.poll_once() == 0
     assert len(responses.calls) == 1
+
+
+# ------------------------------------------------------------- quick test
+
+@responses.activate
+def test_quick_test_sends_only_selected_configured_channels(tmp_config):
+    responses.add(
+        responses.POST, "https://api.telegram.org/botTOKEN/sendMessage",
+        json={"ok": True}, status=200,
+    )
+    responses.add(responses.POST, "https://ntfy.sh/topic", status=200)
+    tmp_config.channels = ["telegram", "ntfy"]
+    tmp_config.tg_token = "TOKEN"
+    tmp_config.tg_chat_id = "123"
+    tmp_config.ntfy_topic = "topic"
+    results = quick_test_notifications(tmp_config)
+    assert [item["name"] for item in results] == ["telegram", "ntfy"]
+    assert all(item["sent"] and item["configured"] for item in results)
+    assert all(item["reason"] == "ok" for item in results)
+    assert "Todo+correcto" in str(responses.calls[0].request.body)
+    assert len(responses.calls) == 2
+
+
+@responses.activate
+def test_quick_test_reports_missing_credentials_without_request(tmp_config):
+    tmp_config.channels = ["telegram", "ntfy", "discord"]
+    results = quick_test_notifications(tmp_config)
+    assert len(responses.calls) == 0
+    assert [item["reason"] for item in results] == ["not_configured"] * 3
+    assert all(item["configured"] is False for item in results)
+    assert all(item["sent"] is False for item in results)
+
+
+@responses.activate
+def test_quick_test_reports_delivery_failure(tmp_config):
+    responses.add(
+        responses.POST, "https://api.telegram.org/botTOKEN/sendMessage",
+        status=500,
+    )
+    tmp_config.channels = ["telegram"]
+    tmp_config.tg_token = "TOKEN"
+    tmp_config.tg_chat_id = "123"
+    results = quick_test_notifications(tmp_config)
+    assert results == [{
+        "name": "telegram", "configured": True, "sent": False,
+        "reason": "delivery_failed",
+    }]
+
+
+@responses.activate
+def test_quick_test_discord_and_ntfy_success(tmp_config):
+    responses.add(
+        responses.POST,
+        "https://discord.com/api/webhooks/123/TOKEN",
+        status=204,
+    )
+    responses.add(responses.POST, "https://ntfy.sh/topic", status=200)
+    tmp_config.channels = ["ntfy", "discord"]
+    tmp_config.ntfy_topic = "topic"
+    tmp_config.discord_webhook = (
+        "https://discord.com/api/webhooks/123/TOKEN"
+    )
+    results = quick_test_notifications(tmp_config)
+    assert [item["sent"] for item in results] == [True, True]
+    assert len(responses.calls) == 2
+
+
+@responses.activate
+def test_quick_test_never_includes_credentials(tmp_config):
+    responses.add(
+        responses.POST, "https://api.telegram.org/botTOKEN/sendMessage",
+        json={"ok": True}, status=200,
+    )
+    tmp_config.channels = ["telegram"]
+    tmp_config.tg_token = "TOKEN"
+    tmp_config.tg_chat_id = "123"
+    results = quick_test_notifications(tmp_config)
+    rendered = repr(results)
+    assert "TOKEN" not in rendered
+    assert "123" not in rendered
+    assert "Todo correcto" not in rendered
+
+
+def test_quick_test_deduplicates_channels(tmp_config):
+    tmp_config.channels = ["ntfy", "ntfy"]
+    results = quick_test_notifications(tmp_config)
+    assert [item["name"] for item in results] == ["ntfy"]

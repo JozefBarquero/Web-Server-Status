@@ -45,13 +45,20 @@ def resolve_log_dir(preferred: str) -> Path:
             probe = candidate / ".write-test"
             probe.write_text("", encoding="utf-8")
             probe.unlink()
+            try:
+                os.chmod(candidate, 0o700)
+            except OSError:
+                pass
             return candidate
         except OSError:
             continue
     # Last resort: current directory.  Never crash because of logging.
-    fallback = Path.cwd() / "server-monitor-logs"
-    fallback.mkdir(parents=True, exist_ok=True)
-    return fallback
+    try:
+        fallback = Path.cwd() / "server-monitor-logs"
+        fallback.mkdir(parents=True, exist_ok=True)
+        return fallback
+    except OSError:
+        return Path.cwd()
 
 
 def _remove_handlers(logger: Logger) -> None:
@@ -70,15 +77,9 @@ def _console_handler(level: int) -> Handler:
     return handler
 
 
-def _file_handler(path: Path, level: int) -> Handler:
-    handler = logging.FileHandler(path, encoding="utf-8")
-    handler.setLevel(level)
-    handler.setFormatter(logging.Formatter(LOG_FORMAT, DATE_FORMAT))
-    return handler
-
-
 def setup_logging(cfg: "Config") -> Logger:
     """Configure all loggers.  Idempotent: safe to call repeatedly (tests)."""
+    os.umask(0o077)
     preferred = Path(os.path.expanduser(cfg.log_dir))
     log_dir = resolve_log_dir(cfg.log_dir)
     cfg.log_dir = str(log_dir)
@@ -95,10 +96,13 @@ def setup_logging(cfg: "Config") -> Logger:
     # system: size rotation 5 MB x 5
     system = loggers["system"]
     system.addHandler(_console_handler(level))
-    system.addHandler(RotatingFileHandler(
-        log_dir / "system.log", maxBytes=5 * 1024 * 1024, backupCount=5,
-        encoding="utf-8",
-    ))
+    try:
+        system.addHandler(RotatingFileHandler(
+            log_dir / "system.log", maxBytes=5 * 1024 * 1024, backupCount=5,
+            encoding="utf-8",
+        ))
+    except OSError as exc:
+        system.warning("system log file unavailable: %s", exc)
     for handler in system.handlers:
         handler.setFormatter(logging.Formatter(LOG_FORMAT, DATE_FORMAT))
 
@@ -106,21 +110,27 @@ def setup_logging(cfg: "Config") -> Logger:
     for name, filename in (("access", "access.log"), ("alerts", "alerts.log")):
         logger = loggers[name]
         logger.addHandler(_console_handler(level))
-        logger.addHandler(TimedRotatingFileHandler(
-            log_dir / filename, when="midnight", backupCount=7,
-            encoding="utf-8",
-        ))
+        try:
+            logger.addHandler(TimedRotatingFileHandler(
+                log_dir / filename, when="midnight", backupCount=7,
+                encoding="utf-8",
+            ))
+        except OSError as exc:
+            logger.warning("%s log file unavailable: %s", name, exc)
         for handler in logger.handlers:
             handler.setFormatter(logging.Formatter(LOG_FORMAT, DATE_FORMAT))
 
     # temp: 20 MB x 10, JSONL payloads, DEBUG level
     temp = loggers["temp"]
-    temp.addHandler(RotatingFileHandler(
-        log_dir / "temperature.log", maxBytes=20 * 1024 * 1024, backupCount=10,
-        encoding="utf-8",
-    ))
-    temp_handler = temp.handlers[-1]
-    temp_handler.setFormatter(logging.Formatter("%(message)s"))
+    try:
+        temp.addHandler(RotatingFileHandler(
+            log_dir / "temperature.log", maxBytes=20 * 1024 * 1024,
+            backupCount=10, encoding="utf-8",
+        ))
+        temp_handler = temp.handlers[-1]
+        temp_handler.setFormatter(logging.Formatter("%(message)s"))
+    except OSError as exc:
+        temp.warning("temperature log file unavailable: %s", exc)
     console = _console_handler(level)
     console.setFormatter(logging.Formatter(LOG_FORMAT, DATE_FORMAT))
     temp.addHandler(console)

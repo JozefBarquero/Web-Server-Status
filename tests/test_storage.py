@@ -65,6 +65,27 @@ def test_storage_falls_back_when_path_is_bad(tmp_config, tmp_path, monkeypatch):
     store.close()
 
 
+def test_history_series_groups_labels_and_bounds(storage):
+    now = int(time.time())
+    storage.insert_temperatures([
+        SensorReading("coretemp", "Core 0", 55.0),
+        SensorReading("coretemp", "Core 1", 75.0),
+        SensorReading("coretemp", "Core 2", 65.0),
+    ], ts=now)
+    series = storage.history_series(24, "coretemp", max_points=100)
+    assert {item["label"] for item in series} == {"Core 0", "Core 1", "Core 2"}
+    assert all(len(item["points"]) == 1 for item in series)
+
+    for index in range(20):
+        storage.insert_temperatures(
+            [SensorReading("coretemp", "Core 0", 50.0 + index)],
+            ts=now - 3600 + index * 3,
+        )
+    bounded = storage.history_series(24, "coretemp", max_points=5)
+    core0 = next(item for item in bounded if item["label"] == "Core 0")
+    assert len(core0["points"]) <= 5
+
+
 def test_history_sensor_filter(storage):
     now = int(time.time())
     storage.insert_temperatures([

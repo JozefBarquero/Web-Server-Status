@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="{{LANG}}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0A0B0D" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#FBFBF9" media="(prefers-color-scheme: light)">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Administración · Server Monitor</title>
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/theme.js"></script>
+</head>
+<body class="admin-page">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <h1 data-i18n="admin.heading">Administración</h1>
+        <span class="who" id="admin-who">—</span>
+      </div>
+      <div class="actions">
+        <a class="btn ghost" href="/" data-i18n="admin.back">Volver al panel</a>
+        <div class="lang-switch" role="group" aria-label="Idioma" data-i18n-label="a11y.language">
+          <button type="button" data-lang="es" aria-pressed="true">ES</button>
+          <button type="button" data-lang="en" aria-pressed="false">EN</button>
+        </div>
+        <button class="icon-btn sm" type="button" data-theme-toggle aria-label="Cambiar tema">
+          <svg class="icon icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"/></svg>
+          <svg class="icon icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z"/></svg>
+        </button>
+        <button class="icon-btn sm" id="logout-btn" type="button" aria-label="Cerrar sesión" data-i18n-label="a11y.logout">
+          <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="page admin-main">
+    <p class="admin-status" id="admin-status" role="status"></p>
+
+    <section class="section" aria-labelledby="users-title">
+      <div class="section-head">
+        <h2 class="eyebrow" id="users-title" data-i18n="admin.users">Usuarios</h2>
+        <span class="section-meta" data-i18n="admin.usersMeta">Administradores y lectores</span>
+      </div>
+
+      <div class="table-wrap">
+        <table class="table admin-table">
+          <thead>
+            <tr>
+              <th scope="col" data-i18n="admin.user">Usuario</th>
+              <th scope="col" data-i18n="admin.name">Nombre</th>
+              <th scope="col" data-i18n="admin.role">Rol</th>
+              <th scope="col" data-i18n="admin.active">Activo</th>
+              <th class="num" scope="col" data-i18n="admin.lastLogin">Último acceso</th>
+              <th scope="col" data-i18n="admin.actions">Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="users-body"><tr><td colspan="6" class="empty" data-i18n="admin.loading">Cargando…</td></tr></tbody>
+        </table>
+      </div>
+
+      <form class="admin-form" id="user-create-form" autocomplete="off">
+        <h3 data-i18n="admin.createUser">Crear usuario</h3>
+        <div class="grid-2">
+          <label class="field">
+            <span data-i18n="admin.user">Usuario</span>
+            <input type="text" id="new-username" name="username" minlength="3"
+                   maxlength="32" pattern="[A-Za-z0-9._-]{3,32}" required>
+          </label>
+          <label class="field">
+            <span data-i18n="admin.displayName">Nombre visible</span>
+            <input type="text" id="new-display-name" name="display_name" maxlength="64">
+          </label>
+          <label class="field">
+            <span data-i18n="admin.role">Rol</span>
+            <select id="new-role" name="role">
+              <option value="viewer" selected data-i18n="admin.roleViewer">Viewer (solo lectura)</option>
+              <option value="admin" data-i18n="admin.roleAdmin">Administrador</option>
+            </select>
+          </label>
+          <label class="field">
+            <span data-i18n="admin.initialPassword">Contraseña inicial</span>
+            <input type="password" id="new-password" name="password"
+                   minlength="12" maxlength="256" autocomplete="new-password" required>
+          </label>
+        </div>
+        <label class="check">
+          <input type="checkbox" id="new-must-change" checked>
+          <span data-i18n="admin.mustChangeOnFirst">Pedir cambio de contraseña en el primer acceso</span>
+        </label>
+        <p class="form-error" id="user-create-error" role="alert"></p>
+        <button class="btn primary" type="submit" data-i18n="admin.createUser">Crear usuario</button>
+      </form>
+    </section>
+
+    <section class="section" aria-labelledby="tokens-title">
+      <div class="section-head">
+        <h2 class="eyebrow" id="tokens-title" data-i18n="admin.tokens">Tokens de API</h2>
+        <span class="section-meta" data-i18n="admin.tokensMeta">Para Prometheus y automatizaciones</span>
+      </div>
+
+      <div class="table-wrap">
+        <table class="table admin-table">
+          <thead>
+            <tr>
+              <th scope="col" data-i18n="admin.name">Nombre</th>
+              <th scope="col" data-i18n="admin.user">Usuario</th>
+              <th scope="col" data-i18n="admin.prefix">Prefijo</th>
+              <th scope="col" data-i18n="admin.created">Creado</th>
+              <th scope="col" data-i18n="admin.expires">Expira</th>
+              <th scope="col" data-i18n="admin.actions">Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="tokens-body"><tr><td colspan="6" class="empty" data-i18n="admin.loading">Cargando…</td></tr></tbody>
+        </table>
+      </div>
+
+      <form class="admin-form" id="token-create-form" autocomplete="off">
+        <h3 data-i18n="admin.createToken">Crear token</h3>
+        <p class="muted" data-i18n="admin.tokenHint">El valor completo se muestra una sola vez. Un token hereda el rol de su usuario.</p>
+        <div class="grid-2">
+          <label class="field">
+            <span data-i18n="admin.user">Usuario</span>
+            <select id="token-user" required></select>
+          </label>
+          <label class="field">
+            <span data-i18n="admin.name">Nombre</span>
+            <input type="text" id="token-name" maxlength="64" required>
+          </label>
+          <label class="field">
+            <span data-i18n="admin.expiryDays">Caducidad en días (opcional)</span>
+            <input type="number" id="token-expires" min="1" max="3650"
+                   placeholder="Sin caducidad" data-i18n-placeholder="admin.noExpiry">
+          </label>
+        </div>
+        <p class="form-error" id="token-create-error" role="alert"></p>
+        <button class="btn primary" type="submit" data-i18n="admin.createToken">Crear token</button>
+        <div class="token-result" id="token-result" hidden>
+          <p data-i18n="admin.tokenCreated">Token creado. Guárdalo en un lugar seguro:</p>
+          <code id="token-value"></code>
+          <button class="btn" id="copy-token" type="button" data-i18n="admin.copy">Copiar</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="section" aria-labelledby="settings-title">
+      <div class="section-head">
+        <h2 class="eyebrow" id="settings-title" data-i18n="admin.settings">Parámetros y alertas</h2>
+        <span class="section-meta" id="settings-overrides">—</span>
+      </div>
+
+      <form class="admin-form" id="settings-form">
+        <h3 data-i18n="admin.thresholds">Umbrales</h3>
+        <div class="grid-3">
+          <label class="field">
+            <span data-i18n="admin.warn">Aviso (°C)</span>
+            <input type="number" step="0.1" data-setting="threshold_warn" required>
+          </label>
+          <label class="field">
+            <span data-i18n="admin.crit">Crítico (°C)</span>
+            <input type="number" step="0.1" data-setting="threshold_crit" required>
+          </label>
+          <label class="field">
+            <span data-i18n="admin.emergency">Emergencia (°C)</span>
+            <input type="number" step="0.1" data-setting="threshold_emergency" required>
+          </label>
+          <label class="field">
+            <span data-i18n="admin.cooldown">Enfriamiento (s)</span>
+            <input type="number" step="1" min="0" data-setting="cooldown_seconds" required>
+          </label>
+          <label class="field">
+            <span data-i18n="admin.recovery">Margen de recuperación (°C)</span>
+            <input type="number" step="0.1" min="0" data-setting="recovery_margin" required>
+          </label>
+          <label class="field">
+            <span data-i18n="admin.quiet">Horas silenciosas</span>
+            <input type="text" data-setting="quiet_hours" placeholder="23:00-07:00">
+          </label>
+        </div>
+
+        <fieldset class="channels">
+          <legend data-i18n="admin.channels">Canales de notificación</legend>
+          <label class="check"><input type="checkbox" value="telegram" data-channel> <span>Telegram</span></label>
+          <label class="check"><input type="checkbox" value="ntfy" data-channel> <span>ntfy</span></label>
+          <label class="check"><input type="checkbox" value="discord" data-channel> <span>Discord</span></label>
+        </fieldset>
+
+        <h3 data-i18n="admin.secrets">Secretos de entrega</h3>
+        <p class="muted" data-i18n="admin.secretsHint">Los valores actuales nunca se muestran. Escribe uno nuevo para reemplazarlo o marca «borrar» para volver al valor de configuración.</p>
+
+        <div class="secret-grid">
+          <div class="field secret" data-secret="tg_token">
+            <span><span data-i18n="admin.telegramToken">Token de Telegram</span> <em class="secret-status" data-kind=""></em></span>
+            <input type="password" data-secret-input="tg_token" autocomplete="new-password" placeholder="Nuevo token" data-i18n-placeholder="admin.newSecret">
+            <label class="check"><input type="checkbox"> <span data-i18n="admin.clearOverride">Borrar override</span></label>
+          </div>
+          <div class="field secret" data-secret="tg_chat_id">
+            <span><span data-i18n="admin.telegramChat">Chat ID de Telegram</span> <em class="secret-status" data-kind=""></em></span>
+            <input type="text" data-secret-input="tg_chat_id" placeholder="Nuevo chat id" data-i18n-placeholder="admin.newSecret">
+            <label class="check"><input type="checkbox"> <span data-i18n="admin.clearOverride">Borrar override</span></label>
+          </div>
+          <div class="field secret" data-secret="ntfy_topic">
+            <span><span data-i18n="admin.ntfyTopic">Topic de ntfy</span> <em class="secret-status" data-kind=""></em></span>
+            <input type="password" data-secret-input="ntfy_topic" autocomplete="new-password" placeholder="Nuevo topic" data-i18n-placeholder="admin.newSecret">
+            <label class="check"><input type="checkbox"> <span data-i18n="admin.clearOverride">Borrar override</span></label>
+          </div>
+          <div class="field secret" data-secret="ntfy_server">
+            <span><span data-i18n="admin.ntfyServer">Servidor de ntfy</span> <em class="secret-status" data-kind=""></em></span>
+            <input type="text" data-secret-input="ntfy_server" placeholder="https://ntfy.sh" data-i18n-placeholder="admin.ntfyServer">
+            <label class="check"><input type="checkbox"> <span data-i18n="admin.clearOverride">Borrar override</span></label>
+          </div>
+          <div class="field secret" data-secret="discord_webhook">
+            <span><span data-i18n="admin.discordWebhook">Webhook de Discord</span> <em class="secret-status" data-kind=""></em></span>
+            <input type="password" data-secret-input="discord_webhook" autocomplete="new-password" placeholder="Nuevo webhook" data-i18n-placeholder="admin.newSecret">
+            <label class="check"><input type="checkbox"> <span data-i18n="admin.clearOverride">Borrar override</span></label>
+          </div>
+        </div>
+
+        <p class="form-error" id="settings-error" role="alert"></p>
+        <p class="muted" data-i18n="admin.testHint">La prueba usa la configuración guardada. Si has cambiado algo, guarda antes.</p>
+        <div class="test-result" id="settings-test-result" role="status" aria-live="polite" hidden></div>
+        <div class="form-actions">
+          <button class="btn" id="settings-test" type="button" data-i18n="admin.quickTest">Prueba rápida</button>
+          <button class="btn primary" type="submit" data-i18n="admin.saveApply">Guardar y aplicar</button>
+          <button class="btn ghost" id="settings-reset" type="button" data-i18n="admin.resetOverrides">Restablecer overrides</button>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <dialog class="dialog" id="user-dialog" aria-labelledby="user-edit-title">
+    <form id="user-edit-form" method="dialog">
+      <h2 id="user-edit-title" data-i18n="admin.editUser">Editar usuario</h2>
+      <p class="muted"><span data-i18n="admin.userLabel">Usuario:</span> <strong id="user-edit-username">—</strong></p>
+      <input type="hidden" id="user-edit-id">
+      <label class="field">
+        <span data-i18n="admin.displayName">Nombre visible</span>
+        <input type="text" id="user-display-name" maxlength="64" required>
+      </label>
+      <label class="field">
+        <span data-i18n="admin.role">Rol</span>
+        <select id="user-role">
+          <option value="viewer" data-i18n="admin.roleViewer">Viewer (solo lectura)</option>
+          <option value="admin" data-i18n="admin.roleAdmin">Administrador</option>
+        </select>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="user-active">
+        <span data-i18n="admin.accountActive">Cuenta activa</span>
+      </label>
+      <p class="form-error" id="user-edit-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button class="btn ghost" type="button" data-close data-i18n="action.cancel">Cancelar</button>
+        <button class="btn primary" type="submit" data-i18n="action.save">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="password-dialog" aria-labelledby="password-admin-title">
+    <form id="password-admin-form" method="dialog">
+      <h2 id="password-admin-title" data-i18n="admin.resetPassword">Restablecer contraseña</h2>
+      <p class="muted"><span data-i18n="admin.userLabel">Usuario:</span> <strong id="password-username">—</strong></p>
+      <input type="hidden" id="password-user-id">
+      <label class="field">
+        <span data-i18n="admin.newPassword">Nueva contraseña</span>
+        <input type="password" id="admin-new-password" minlength="12"
+               maxlength="256" autocomplete="new-password" required>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="password-must-change" checked>
+        <span data-i18n="admin.mustChangeNext">Pedir cambio en el próximo acceso</span>
+      </label>
+      <p class="form-error" id="password-admin-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button class="btn ghost" type="button" data-close data-i18n="action.cancel">Cancelar</button>
+        <button class="btn primary" type="submit" data-i18n="admin.update">Actualizar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <noscript><p class="noscript" data-i18n="admin.noscript">La administración requiere JavaScript.</p></noscript>
+  <script src="/static/i18n.js" defer></script>
+  <script src="/static/admin.js" defer></script>
+</body>
+</html>

@@ -17,3 +17,5 @@ config.toml
 server-monitor-logs
 docs/dashboard.jpeg
 tests
+.agents
+skills-lock.json

@@ -6,8 +6,10 @@ import threading
 from typing import TYPE_CHECKING
 
 from alerts import AlertEngine, TelegramBot
+from authdb import AuthDB
 from collectors import get_ip
 from logger import get_logger
+from runtime_settings import RuntimeSettings
 from storage import Storage
 from web.server import create_server
 
@@ -20,13 +22,21 @@ log_system = get_logger("system")
 class HeadlessApp:
     """Owns every long-lived component and shuts them down in order."""
 
-    def __init__(self, cfg: "Config") -> None:
+    def __init__(self, cfg: "Config", authdb: "AuthDB | None" = None,
+                 settings: "RuntimeSettings | None" = None) -> None:
         self.cfg = cfg
         self.stop_event = threading.Event()
         self.storage = Storage(cfg)
+        self.authdb = authdb or AuthDB(cfg)
+        if settings is None:
+            settings = RuntimeSettings(cfg, self.authdb)
+            settings.load()
+        self.settings = settings
         self.engine = AlertEngine(cfg, self.storage)
         self.bot = TelegramBot(cfg)
-        self.server = create_server(cfg, self.storage, self.engine)
+        self.settings.attach(self.engine, self.bot)
+        self.server = create_server(cfg, self.storage, self.engine,
+                                    authdb=self.authdb, settings=self.settings)
         self._old_handlers: dict[int, object] = {}
         self._bot_thread: threading.Thread | None = None
 
@@ -98,12 +108,14 @@ class HeadlessApp:
             server_thread.join(timeout=3)
             monitor_thread.join(timeout=3)
             self.storage.close()
+            self.authdb.close()
             self.restore_signal_handlers()
         return 0
 
 
-def run(cfg: "Config") -> int:
-    return HeadlessApp(cfg).run()
+def run(cfg: "Config", authdb: "AuthDB | None" = None,
+        settings: "RuntimeSettings | None" = None) -> int:
+    return HeadlessApp(cfg, authdb, settings).run()
 
 
 __all__ = ["HeadlessApp", "run"]

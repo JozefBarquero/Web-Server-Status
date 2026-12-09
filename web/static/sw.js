@@ -1,13 +1,18 @@
-/* Offline shell only: data always comes from the network. */
+/* Static asset cache with network-first freshness and offline fallback. */
 "use strict";
 
-const CACHE = "server-monitor-shell-v2";
+const CACHE = "server-monitor-shell-v6";
 const SHELL = [
-  "/",
   "/static/style.css",
   "/static/app.js",
+  "/static/i18n.js",
+  "/static/theme.js",
+  "/static/login.js",
+  "/static/admin.js",
   "/static/manifest.json",
   "/static/icon.svg",
+  "/static/icon-192.png",
+  "/static/icon-512.png",
 ];
 
 self.addEventListener("install", (event) => {
@@ -26,10 +31,22 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
-  if (event.request.method !== "GET" || url.pathname.startsWith("/api/")) {
+  if (event.request.method !== "GET" || url.origin !== self.location.origin) {
+    return;
+  }
+  // Never serve authenticated pages or APIs from the cache.
+  if (!url.pathname.startsWith("/static/")) {
     return;
   }
   event.respondWith(
-    caches.match(event.request).then((cached) => cached || fetch(event.request)),
+    fetch(event.request, { cache: "no-cache" })
+      .then((response) => {
+        if (response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE).then((cache) => cache.put(event.request, copy));
+        }
+        return response;
+      })
+      .catch(() => caches.match(event.request)),
   );
 });

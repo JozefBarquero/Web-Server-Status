@@ -197,6 +197,25 @@ def test_smart_text_fallback(monkeypatch):
     assert get_smart_health()[0]["status"] == "PASSED"
 
 
+def test_smart_json_error_is_unknown(monkeypatch):
+    """A permission failure must not be reported as FAILED."""
+    monkeypatch.setattr(collectors.shutil, "which", lambda name: "smartctl")
+    monkeypatch.setattr(collectors, "get_disks", lambda: [
+        DiskInfo("/", 10.0, 1, 10, device="/dev/sda", fstype="ext4"),
+    ])
+    monkeypatch.setattr(
+        collectors.subprocess, "run",
+        lambda *args, **kwargs: SimpleNamespace(
+            stdout=(
+                '{"smartctl": {"exit_status": 2, "messages": ['
+                '{"string": "Smartctl open device: /dev/sda failed: '
+                'Permission denied"}]}}'
+            ),
+            returncode=2),
+    )
+    assert get_smart_health()[0]["status"] == "UNKNOWN"
+
+
 def test_collect_all_shape(monkeypatch):
     monkeypatch.setattr(collectors, "get_temperature_data",
                         lambda: (50.0, "report"))

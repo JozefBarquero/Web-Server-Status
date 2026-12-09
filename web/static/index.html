@@ -1,125 +1,234 @@
 <!DOCTYPE html>
-<html lang="es" data-theme="dark">
+<html lang="{{LANG}}">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0A0B0D" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#FBFBF9" media="(prefers-color-scheme: light)">
+  <meta name="description" content="Panel ligero para monitorizar un servidor Linux en tiempo real.">
   <title>Server Monitor</title>
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/style.css">
   <link rel="manifest" href="/static/manifest.json">
+  <script src="/static/theme.js"></script>
 </head>
-<body>
-  <div class="container">
-    <header class="topbar">
-      <div>
-        <h1>Server Status</h1>
-        <p class="subtitle" id="hostname">—</p>
+<body data-role="{{USER_ROLE}}" data-must-change="{{MUST_CHANGE}}">
+  <div class="loadbar" id="loadbar" hidden></div>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <h1 id="hostname">—</h1>
+        <span class="status" id="connection" role="status">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="connection-text" data-i18n="status.connecting">Conectando…</span>
+        </span>
       </div>
-      <div class="controls">
-        <span class="pill" id="connection">connecting…</span>
-        <button id="theme-toggle" type="button" aria-label="Toggle theme">🌙</button>
+      <div class="actions">
+        <span class="who" id="who">{{USER_NAME}} · {{USER_ROLE}}</span>
+        {{ADMIN_LINK}}
+        <button class="icon-btn sm" id="password-btn" type="button" aria-label="Cambiar mi contraseña" data-i18n-label="a11y.changePassword">
+          <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+        </button>
+        <button class="icon-btn sm" id="logout-btn" type="button" aria-label="Cerrar sesión" data-i18n-label="a11y.logout">
+          <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
+        </button>
+        <div class="lang-switch" id="lang-switch" role="group" aria-label="Idioma" data-i18n-label="a11y.language">
+          <button type="button" data-lang="es" aria-pressed="true">ES</button>
+          <button type="button" data-lang="en" aria-pressed="false">EN</button>
+        </div>
+        <button class="icon-btn" id="theme-toggle" type="button" aria-label="Cambiar a tema claro" data-i18n-label="a11y.themeToLight">
+          <svg class="icon icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"/></svg>
+          <svg class="icon icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z"/></svg>
+        </button>
       </div>
-    </header>
+    </div>
+  </header>
 
-    <main class="grid">
-      <section class="card span-2">
-        <h2>System</h2>
-        <ul class="kv">
-          <li><span>OS</span><b>{{OS}}</b></li>
-          <li><span>Kernel</span><b>{{KERNEL}}</b></li>
-          <li><span>CPU</span><b>{{CPU}}</b></li>
-          <li><span>Arch</span><b>{{ARCH}}</b></li>
-        </ul>
-      </section>
+  <main class="page">
+    {{DEMO_BANNER}}
+    <div class="banner" id="error-banner" role="alert" hidden>
+      <span id="error-text">—</span>
+      <button class="btn" id="retry-btn" type="button" data-i18n="action.retry">Reintentar</button>
+    </div>
 
-      <section class="card">
-        <h2>Load / Uptime</h2>
-        <div class="big" id="load">—</div>
-        <p class="muted">1m · 5m · 15m</p>
-        <ul class="kv">
-          <li><span>Uptime</span><b id="uptime">—</b></li>
-        </ul>
-      </section>
+    <p class="meta-line">
+      <span id="updated">—</span>
+      <span class="sep" aria-hidden="true">·</span>
+      <span><span data-i18n="meta.uptime">Tiempo activo</span> <span id="uptime">—</span></span>
+    </p>
 
-      <section class="card">
-        <h2>CPU &amp; RAM</h2>
-        <div class="meter"><div class="meter-label"><span>CPU</span><b><span id="cpu-usage">0</span>%</b></div><div class="bar"><i id="cpu-bar" style="width:0%"></i></div></div>
-        <div class="meter"><div class="meter-label"><span>RAM</span><b><span id="ram-usage">0</span>%</b></div><div class="bar"><i id="ram-bar" style="width:0%"></i></div></div>
-        <p class="muted" id="ram-detail">—</p>
-      </section>
+    <section class="vitals" aria-labelledby="vitals-title">
+      <h2 class="visually-hidden" id="vitals-title" data-i18n="section.vitals">Vitales</h2>
+      <div class="metric">
+        <span class="metric-label" data-i18n="metric.cpu">CPU</span>
+        <span class="metric-value" id="cpu-usage">—</span>
+        <div class="meter" id="cpu-meter" aria-hidden="true"><i id="cpu-bar"></i></div>
+      </div>
+      <div class="metric">
+        <span class="metric-label" data-i18n="metric.ram">RAM</span>
+        <span class="metric-value" id="ram-usage">—</span>
+        <div class="meter" id="ram-meter" aria-hidden="true"><i id="ram-bar"></i></div>
+        <span class="metric-sub" id="ram-detail">—</span>
+      </div>
+      <div class="metric">
+        <span class="metric-label" data-i18n="metric.load">Carga</span>
+        <span class="metric-value" id="load-1">—</span>
+        <span class="metric-sub"><span>5m</span> <b id="load-5">—</b> <span class="sep" aria-hidden="true">·</span> <span>15m</span> <b id="load-15">—</b></span>
+      </div>
+      <div class="metric">
+        <span class="metric-label" data-i18n="metric.tempMax">Temp. máx.</span>
+        <span class="metric-value" id="temp-max">—</span>
+        <span class="metric-sub" id="temp-max-note">—</span>
+      </div>
+    </section>
 
-      <section class="card span-2">
-        <h2>Temperature Sensors</h2>
-        <pre id="temp-data">Loading…</pre>
-      </section>
+    <section class="section" id="storage-section" aria-labelledby="storage-title" hidden>
+      <div class="section-head">
+        <h2 class="eyebrow" id="storage-title" data-i18n="section.storage">Almacenamiento</h2>
+        <span class="section-meta" id="storage-meta">—</span>
+      </div>
+      <ul class="rows" id="disk-list"></ul>
+    </section>
 
-      <section class="card">
-        <h2>Battery</h2>
-        <div class="big" id="battery">—</div>
-        <p class="muted" id="battery-state">not detected</p>
-      </section>
+    <section class="section" id="temps-section" aria-labelledby="temps-title" hidden>
+      <div class="section-head">
+        <h2 class="eyebrow" id="temps-title" data-i18n="section.temps">Temperaturas</h2>
+        <span class="section-meta" id="temps-meta">—</span>
+      </div>
+      <ul class="rows" id="temp-list"></ul>
+    </section>
 
-      <section class="card span-3">
-        <h2>Storage</h2>
-        <ul id="disk-list" class="list"><li>Loading disks…</li></ul>
-      </section>
+    <section class="section" id="network-section" aria-labelledby="network-title" hidden>
+      <div class="section-head">
+        <h2 class="eyebrow" id="network-title" data-i18n="section.network">Red</h2>
+      </div>
+      <ul class="rows" id="net-list"></ul>
+    </section>
 
-      <section class="card">
-        <h2>Network</h2>
-        <ul id="net-list" class="list"><li>—</li></ul>
-      </section>
+    <section class="section" id="proc-section" aria-labelledby="proc-title">
+      <div class="section-head">
+        <h2 class="eyebrow" id="proc-title" data-i18n="section.processes">Procesos</h2>
+      </div>
+      <table class="table">
+        <thead>
+          <tr>
+            <th class="col-pid" scope="col" data-i18n="table.pid">PID</th>
+            <th scope="col" data-i18n="table.name">Nombre</th>
+            <th class="num" scope="col" data-i18n="table.cpu">CPU</th>
+            <th class="num" scope="col" data-i18n="table.mem">MEM</th>
+          </tr>
+        </thead>
+        <tbody id="proc-body"><tr><td colspan="4" class="empty">—</td></tr></tbody>
+      </table>
+    </section>
 
-      <section class="card">
-        <h2>SMART</h2>
-        <ul id="smart-list" class="list"><li>not available</li></ul>
-      </section>
+    <section class="section" id="battery-section" aria-labelledby="battery-title" hidden>
+      <div class="section-head">
+        <h2 class="eyebrow" id="battery-title" data-i18n="section.battery">Batería</h2>
+      </div>
+      <div class="inline-metric">
+        <span class="metric-value" id="battery-value">—</span>
+        <span class="metric-sub" id="battery-state">—</span>
+      </div>
+    </section>
 
-      <section class="card">
-        <h2>Top processes</h2>
-        <table class="table">
-          <thead><tr><th>PID</th><th>Name</th><th>CPU</th><th>MEM</th></tr></thead>
-          <tbody id="proc-body"><tr><td colspan="4">Loading…</td></tr></tbody>
-        </table>
-      </section>
+    <section class="section" id="smart-section" aria-labelledby="smart-title" hidden>
+      <div class="section-head">
+        <h2 class="eyebrow" id="smart-title" data-i18n="section.smart">Salud SMART</h2>
+      </div>
+      <ul class="rows" id="smart-list"></ul>
+    </section>
 
-      <section class="card span-3">
-        <div class="card-head">
-          <h2>Temperature history</h2>
-          <div class="controls">
-            <select id="history-hours" aria-label="History window">
-              <option value="1">1h</option>
-              <option value="6">6h</option>
-              <option value="24" selected>24h</option>
-              <option value="168">7d</option>
-            </select>
-            <button id="history-refresh" type="button">Refresh</button>
+    <section class="section" id="history-section" aria-labelledby="history-title">
+      <div class="section-head">
+        <h2 class="eyebrow" id="history-title" data-i18n="section.history">Historial</h2>
+        <div class="controls">
+          <div class="segmented" id="history-range" role="group" aria-label="Ventana de tiempo" data-i18n-label="a11y.historyRange">
+            <button type="button" data-hours="1" aria-pressed="false">1h</button>
+            <button type="button" data-hours="6" aria-pressed="false">6h</button>
+            <button type="button" data-hours="24" aria-pressed="true">24h</button>
+            <button type="button" data-hours="168" aria-pressed="false">7d</button>
           </div>
+          <button class="icon-btn sm" id="history-refresh" type="button" aria-label="Actualizar historial" data-i18n-label="a11y.refreshHistory">
+            <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v6h-6"/></svg>
+          </button>
         </div>
-        <canvas id="history-canvas" height="260" aria-label="Temperature history chart"></canvas>
-        <div id="history-legend" class="legend"></div>
-      </section>
+      </div>
+      <div class="chart-frame" id="chart-frame">
+        <canvas id="history-canvas" height="200" role="img" aria-label="Gráfico de temperatura" data-i18n-label="a11y.historyChart"></canvas>
+      </div>
+      <div class="legend" id="history-legend"></div>
+    </section>
 
-      <section class="card span-3">
-        <div class="card-head">
-          <h2>Recent logs</h2>
-          <div class="controls">
-            <select id="log-source" aria-label="Log source">
-              <option value="system">system</option>
-              <option value="alerts">alerts</option>
-              <option value="access">access</option>
-              <option value="temp">temperature</option>
+    <section class="section" id="logs-section" aria-labelledby="logs-title">
+      <details class="disclosure" id="logs-details">
+        <summary class="section-head summary">
+          <h2 class="eyebrow" id="logs-title" data-i18n="section.logs">Registros</h2>
+          <svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        </summary>
+        <div class="section-tools">
+          <label class="select-wrap">
+            <span class="visually-hidden" data-i18n="logs.source">Fuente de registros</span>
+            <select id="log-source">
+              <option value="system" data-i18n="logs.system">Sistema</option>
+              <option value="alerts" data-i18n="logs.alerts">Alertas</option>
+              <option value="access" data-i18n="logs.access">Acceso</option>
+              <option value="temp" data-i18n="logs.temp">Temperatura</option>
             </select>
-            <button id="log-refresh" type="button">Refresh</button>
-          </div>
+            <svg class="select-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </label>
+          <button class="icon-btn sm" id="log-refresh" type="button" aria-label="Actualizar registros" data-i18n-label="a11y.refreshLogs">
+            <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v6h-6"/></svg>
+          </button>
         </div>
-        <pre id="log-data" class="logs">—</pre>
-      </section>
-    </main>
+        <pre class="logs" id="log-data">—</pre>
+      </details>
+    </section>
 
-    <footer>
-      server-monitor <span id="version">{{VERSION}}</span> · lightweight homelab dashboard
+    <section class="section" aria-labelledby="system-title">
+      <details class="disclosure" id="system-details">
+        <summary class="section-head summary">
+          <h2 class="eyebrow" id="system-title" data-i18n="section.system">Información del sistema</h2>
+          <svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        </summary>
+        <dl class="kv">
+          <div><dt data-i18n="system.os">SO</dt><dd>{{OS}}</dd></div>
+          <div><dt data-i18n="system.kernel">Kernel</dt><dd>{{KERNEL}}</dd></div>
+          <div><dt data-i18n="system.cpu">CPU</dt><dd>{{CPU}}</dd></div>
+          <div><dt data-i18n="system.arch">Arquitectura</dt><dd>{{ARCH}}</dd></div>
+        </dl>
+      </details>
+    </section>
+
+    <footer class="footer">
+      <span>server-monitor</span>
+      <span>v{{VERSION}}</span>
     </footer>
-  </div>
+  </main>
+
+  <dialog class="dialog" id="password-dialog" aria-labelledby="password-title">
+    <form id="password-form" method="dialog">
+      <h2 id="password-title" data-i18n="account.changePassword">Cambiar mi contraseña</h2>
+      <p class="muted" data-i18n="account.changePasswordHint">Se cerrarán tus otras sesiones.</p>
+      <label class="field">
+        <span data-i18n="account.currentPassword">Contraseña actual</span>
+        <input type="password" name="current_password" autocomplete="current-password" required>
+      </label>
+      <label class="field">
+        <span data-i18n="account.newPassword">Nueva contraseña</span>
+        <input type="password" name="new_password" autocomplete="new-password" minlength="12" required>
+      </label>
+      <p class="form-error" id="password-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button class="btn ghost" type="button" id="password-cancel" data-i18n="action.cancel">Cancelar</button>
+        <button class="btn" type="submit" data-i18n="action.save">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+  <noscript><p class="noscript">Activa JavaScript para ver los datos en vivo.</p></noscript>
+  <script src="/static/i18n.js" defer></script>
   <script src="/static/app.js" defer></script>
 </body>
 </html>

@@ -1,0 +1,3 @@
+-r requirements.txt
+# Optional desktop window. Headless/--no-gui deployments do not need it.
+customtkinter>=5.2

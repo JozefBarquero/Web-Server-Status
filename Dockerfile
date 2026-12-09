@@ -31,4 +31,7 @@ HEALTHCHECK --interval=5s --timeout=5s --start-period=3s --retries=3 \
 
 # Binding to 0.0.0.0 is intentional *inside the container only*: the host
 # publishes it on 127.0.0.1 (see docker-compose.yml), never directly on the LAN.
-CMD ["python", "monitor.py", "--no-gui", "--bind", "0.0.0.0"]
+# The explicit opt-in acknowledges that container-local plaintext HTTP is used.
+# Create the first account once with:
+#   docker compose exec server-monitor python monitor.py --init-admin admin
+CMD ["python", "monitor.py", "--no-gui", "--bind", "0.0.0.0", "--i-know-what-im-doing"]

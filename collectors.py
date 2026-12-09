@@ -56,47 +56,48 @@ _smart_lock = threading.Lock()
 _smart_cache: tuple[float, list[dict[str, Any]] | None] = (0.0, None)
 _SMART_TTL = 60.0
 
+_proc_warmed = False
+
+
+def _collect_temperatures() -> tuple[float | None, str,
+                                     list["SensorReading"]]:
+    """Read the sensors once and derive both the report and the readings."""
+    try:
+        temps = psutil.sensors_temperatures()
+    except Exception as exc:  # pragma: no cover - defensive hardware path
+        return None, f"Error getting temperature: {exc}", []
+    if not temps:
+        return None, "No temperature sensors detected.", []
+    max_temp = 0.0
+    report = ""
+    readings: list[SensorReading] = []
+    for name, sensors in temps.items():
+        report += f"- Sensor: {name}\n"
+        for sensor in sensors:
+            try:
+                label = sensor.label or "General"
+                current = float(sensor.current)
+            except (TypeError, ValueError):
+                continue
+            report += f"   ├─ {label}: {current:.1f} °C\n"
+            if current > max_temp:
+                max_temp = current
+            readings.append(SensorReading(
+                sensor=name, label=label, celsius=round(current, 2),
+            ))
+        report += "\n"
+    return max_temp, report.strip(), readings
+
 
 def get_temperature_data() -> tuple[float | None, str]:
     """Return ``(max_temperature, human_report)``; preserve v1 output shape."""
-    try:
-        temps = psutil.sensors_temperatures()
-        if not temps:
-            return None, "No temperature sensors detected."
-
-        max_temp = 0.0
-        report = ""
-        for name, sensors in temps.items():
-            report += f"- Sensor: {name}\n"
-            for sensor in sensors:
-                label = sensor.label or "General"
-                current = float(sensor.current)
-                report += f"   ├─ {label}: {current:.1f} °C\n"
-                if current > max_temp:
-                    max_temp = current
-            report += "\n"
-        return max_temp, report.strip()
-    except Exception as exc:  # pragma: no cover - defensive hardware path
-        return None, f"Error getting temperature: {exc}"
+    maximum, report, _ = _collect_temperatures()
+    return maximum, report
 
 
 def get_temperature_readings() -> list[SensorReading]:
     """Return all temperature sensors as structured readings."""
-    readings: list[SensorReading] = []
-    try:
-        temps = psutil.sensors_temperatures()
-    except Exception:  # pragma: no cover - defensive hardware path
-        return readings
-    for name, sensors in (temps or {}).items():
-        for sensor in sensors:
-            try:
-                readings.append(SensorReading(
-                    sensor=name,
-                    label=sensor.label or "General",
-                    celsius=round(float(sensor.current), 2),
-                ))
-            except (TypeError, ValueError):
-                continue
+    _, _, readings = _collect_temperatures()
     return readings
 
 
@@ -187,8 +188,15 @@ def get_memory() -> dict[str, float | int]:
 
 def get_top_processes(n: int = 5) -> list[dict[str, Any]]:
     """Top processes by combined CPU and memory footprint."""
+    global _proc_warmed
     if n < 1:
         return []
+    if not _proc_warmed:
+        # psutil needs a previous sample per process; prime it once so the
+        # first dashboard load does not report 0 % CPU for every process.
+        list(psutil.process_iter(["pid", "cpu_percent"]))
+        time.sleep(0.05)
+        _proc_warmed = True
     rows: list[dict[str, Any]] = []
     for proc in psutil.process_iter(["pid", "name", "cpu_percent",
                                      "memory_percent"]):
@@ -309,9 +317,11 @@ def get_smart_health() -> list[dict[str, Any]] | None:
             continue
         status = "UNKNOWN"
         payload = (completed.stdout or "").strip()
+        parsed_json = False
         if payload:
             try:
                 parsed = json.loads(payload)
+                parsed_json = True
                 smart_status = parsed.get("smart_status", {})
                 passed = smart_status.get("passed")
                 if passed is True:
@@ -320,7 +330,10 @@ def get_smart_health() -> list[dict[str, Any]] | None:
                     status = "FAILED"
             except (ValueError, AttributeError):
                 pass
-        if status == "UNKNOWN":
+        if status == "UNKNOWN" and not parsed_json:
+            # Plain-text fallback only when smartctl emitted no JSON; scanning
+            # arbitrary JSON messages would turn "device open failed" (e.g.
+            # permission denied) into a bogus FAILED verdict.
             upper = payload.upper()
             if "PASSED" in upper:
                 status = "PASSED"
@@ -346,8 +359,7 @@ def get_smart_health_cached() -> list[dict[str, Any]] | None:
 
 def collect_all(include_smart: bool = True) -> dict[str, Any]:
     """Aggregate every metric used by ``/api/data``."""
-    max_temp, report = get_temperature_data()
-    readings = get_temperature_readings()
+    max_temp, report, readings = _collect_temperatures()
     memory = get_memory()
     load_uptime = get_load_uptime()
     try:

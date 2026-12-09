@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import argparse
 
-VERSION = "2.0.0"
+VERSION = "3.0.0"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -27,14 +27,31 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--port", type=int, default=None,
                         help="listen port (default: 54001)")
     parser.add_argument("--no-gui", action="store_true", default=None,
-                        help="do not open the Tkinter window")
-    parser.add_argument("--no-auth", action="store_true", default=None,
-                        help="disable HTTP auth (requires --i-know-what-im-doing)")
+                        help="do not open the desktop window (CustomTkinter)")
     parser.add_argument("--i-know-what-im-doing", action="store_true",
                         default=None, dest="i_know_what_im_doing",
-                        help="confirm insecure opt-in choices")
-    parser.add_argument("--auth-mode", choices=("bearer", "basic", "none"),
-                        default=None, help="HTTP authentication scheme")
+                        help="confirm insecure opt-in choices (plaintext remote bind)")
+    parser.add_argument("--auth-db", metavar="PATH", default=None,
+                        help="SQLite account database (default: /var/lib/server-monitor/auth.db)")
+    parser.add_argument("--cookie-secure", action=argparse.BooleanOptionalAction,
+                        default=None,
+                        help="mark session cookies Secure (automatic with TLS)")
+    parser.add_argument("--trust-proxy", action=argparse.BooleanOptionalAction,
+                        default=None,
+                        help="trust X-Forwarded-* headers from a loopback proxy")
+    parser.add_argument("--trust-cloudflare", action=argparse.BooleanOptionalAction,
+                        default=None,
+                        help="trust CF-Connecting-IP from a loopback Cloudflare proxy")
+    parser.add_argument("--session-hours", type=int, default=None,
+                        help="absolute session lifetime in hours (default: 12)")
+    parser.add_argument("--session-idle-minutes", type=int, default=None,
+                        help="idle session timeout in minutes (default: 60)")
+    parser.add_argument("--init-admin", metavar="USERNAME", default=None,
+                        help="create the first administrator and exit")
+    parser.add_argument("--reset-password", metavar="USERNAME", default=None,
+                        help="reset a user's password and exit")
+    parser.add_argument("--password-stdin", action="store_true", default=None,
+                        help="read the management password from stdin (automation)")
     parser.add_argument("--threshold-warn", type=float, default=None,
                         help="warning temperature in Celsius (default: 75)")
     parser.add_argument("--threshold-crit", type=float, default=None,

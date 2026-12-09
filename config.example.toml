@@ -1,4 +1,4 @@
-# server-monitor 2.0 example configuration.
+# server-monitor 3.0 example configuration.
 # Copy to ~/.config/server-monitor/config.toml and chmod 600 (it may hold
 # secrets).  Environment variables override this file; CLI flags override both.
 
@@ -7,9 +7,19 @@ bind = "127.0.0.1"
 port = 54001
 tls_cert = ""
 tls_key = ""
-auth_mode = "bearer"        # bearer | basic | none
-auth_token = ""             # prefer MONITOR_AUTH_TOKEN in the environment
+# Accounts, sessions, API tokens and web-edited settings.  Kept separate from
+# the optional history database and created with mode 0600.
+auth_db = "/var/lib/server-monitor/auth.db"
 rate_limit_per_min = 60
+session_hours = 12
+session_idle_minutes = 60
+# TLS terminated by a trusted reverse proxy:
+cookie_secure = false
+trust_proxy = false
+# Only for a loopback Cloudflare proxy that overwrites CF-Connecting-IP:
+trust_cloudflare = false
+# Only needed for a plaintext non-loopback bind (not recommended):
+# i_know_what_im_doing = true
 
 [alerts]
 threshold_warn = 75.0

@@ -110,7 +110,8 @@ class NtfyChannel(Channel):
         headers = {
             "Title": f"Server monitor {alert.level}",
             "Priority": "urgent" if alert.level in {"CRIT", "EMERGENCY"} else "default",
-            "Tags": "warning" if alert.level != "RECOVERY" else "white_check_mark",
+            "Tags": "white_check_mark" if alert.kind in {"RECOVERY", "test"}
+                    else "warning",
         }
         try:
             response = requests.post(
@@ -122,7 +123,9 @@ class NtfyChannel(Channel):
             log_alerts.error("ntfy delivery failed with HTTP %s",
                              response.status_code)
         except requests.RequestException as exc:
-            log_alerts.error("ntfy delivery failed: %s", exc)
+            log_alerts.error("ntfy delivery failed: %s",
+                             _redact(_redact(str(exc), self.topic),
+                                     self.server))
         except Exception:  # pragma: no cover
             log_alerts.exception("ntfy delivery failed")
         return False
@@ -168,6 +171,11 @@ class AlertEngine:
         if channels is not None:
             self.channels = channels
         else:
+            self.channels = self._build_channels()
+
+    def reload_channels(self) -> None:
+        """Rebuild delivery channels after a runtime settings change."""
+        with self._lock:
             self.channels = self._build_channels()
 
     def _build_channels(self) -> list[Channel]:
@@ -359,6 +367,8 @@ class AlertEngine:
                 for reading in readings:
                     log_temperature(reading.sensor, reading.label,
                                     reading.celsius)
+                if self.storage is not None and readings:
+                    self.storage.insert_temperatures(readings)
                 self.dispatch(self.evaluate(readings))
                 self.flush_quiet_queue()
             except Exception:
@@ -380,11 +390,20 @@ class TelegramBot:
     API = "https://api.telegram.org/bot{token}/{method}"
 
     def __init__(self, cfg: "Config", interval: float = 10.0) -> None:
-        self.token = cfg.tg_token
-        self.chat_id = str(cfg.tg_chat_id)
+        # Keep a reference to the live Config: runtime settings changes must
+        # apply without restarting the bot thread.
+        self.cfg = cfg
         self.interval = interval
         self.offset = 0
         self._stop = threading.Event()
+
+    @property
+    def token(self) -> str:
+        return self.cfg.tg_token
+
+    @property
+    def chat_id(self) -> str:
+        return str(self.cfg.tg_chat_id)
 
     @property
     def enabled(self) -> bool:
@@ -485,17 +504,18 @@ class TelegramBot:
     def run(self, stop_event: threading.Event | None = None) -> None:
         stop = stop_event or self._stop
         while not stop.is_set():
-            try:
-                self.poll_once()
-            except Exception:  # pragma: no cover - defensive isolation
-                log_alerts.exception("telegram bot loop error")
+            if self.enabled:
+                try:
+                    self.poll_once()
+                except Exception:  # pragma: no cover - defensive isolation
+                    log_alerts.exception("telegram bot loop error")
             if stop.wait(self.interval):
                 break
 
     def start(self, stop_event: threading.Event | None = None
-              ) -> threading.Thread | None:
-        if not self.enabled:
-            return None
+              ) -> threading.Thread:
+        # Always start the thread: an admin may configure credentials later
+        # from the web UI without restarting the process.
         thread = threading.Thread(target=self.run, args=(stop_event,),
                                   name="telegram-bot", daemon=True)
         thread.start()
@@ -513,7 +533,53 @@ def send_telegram(message: str, token: str = "", chat_id: str = "") -> bool:
     ))
 
 
+TEST_MESSAGE = (
+    "✅ Todo correcto — prueba rápida de notificaciones de Server Monitor"
+)
+
+
+def quick_test_notifications(cfg: "Config") -> list[dict[str, Any]]:
+    """Send a test message through every selected, configured channel.
+
+    Returns one result per selected channel without ever exposing credentials.
+    """
+    alert = Alert(
+        level="TEST", sensor="monitor", label="test", temp=0.0,
+        message=TEST_MESSAGE, kind="test",
+    )
+    selected = list(dict.fromkeys(
+        str(name).lower() for name in (cfg.channels or [])
+    ))
+    results: list[dict[str, Any]] = []
+    for name in selected:
+        channel: Channel | None = None
+        if name == "telegram" and cfg.tg_token and cfg.tg_chat_id:
+            channel = TelegramChannel(cfg.tg_token, cfg.tg_chat_id)
+        elif name == "ntfy" and cfg.ntfy_topic:
+            channel = NtfyChannel(cfg.ntfy_topic, cfg.ntfy_server)
+        elif name == "discord" and cfg.discord_webhook:
+            channel = DiscordChannel(cfg.discord_webhook)
+
+        if channel is None:
+            results.append({
+                "name": name, "configured": False, "sent": False,
+                "reason": "not_configured",
+            })
+            continue
+        try:
+            sent = bool(channel.send(alert))
+        except Exception:  # pragma: no cover - channel isolation
+            log_alerts.exception("quick test channel %s failed", name)
+            sent = False
+        results.append({
+            "name": name, "configured": True, "sent": sent,
+            "reason": "ok" if sent else "delivery_failed",
+        })
+    return results
+
+
 __all__ = [
     "Alert", "SensorState", "Channel", "TelegramChannel", "NtfyChannel",
     "DiscordChannel", "AlertEngine", "TelegramBot", "send_telegram",
+    "TEST_MESSAGE", "quick_test_notifications",
 ]

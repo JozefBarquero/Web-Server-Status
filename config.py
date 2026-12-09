@@ -2,8 +2,9 @@
 
 CLI arguments > environment variables > TOML file > safe defaults.
 
-The loader is *fail-closed*: unless ``auth_mode`` is explicitly ``none`` an
-authentication token is mandatory.  Secrets are never printed.
+Authentication is always enabled for remote binds: the loader refuses a
+non-loopback address without TLS unless the operator explicitly opts in.
+Secrets are never printed.
 """
 from __future__ import annotations
 
@@ -32,10 +33,15 @@ _QUIET_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$")
 _ENV_MAP: dict[str, str] = {
     "TG_TOKEN": "tg_token",
     "TG_CHAT_ID": "tg_chat_id",
-    "MONITOR_AUTH_TOKEN": "auth_token",
+    "MONITOR_AUTH_DB": "auth_db",
     "MONITOR_BIND": "bind",
     "MONITOR_PORT": "port",
-    "MONITOR_AUTH_MODE": "auth_mode",
+    "MONITOR_COOKIE_SECURE": "cookie_secure",
+    "MONITOR_TRUST_PROXY": "trust_proxy",
+    "MONITOR_TRUST_CLOUDFLARE": "trust_cloudflare",
+    "MONITOR_SESSION_HOURS": "session_hours",
+    "MONITOR_SESSION_IDLE_MINUTES": "session_idle_minutes",
+    "MONITOR_I_KNOW_WHAT_IM_DOING": "i_know_what_im_doing",
     "MONITOR_TLS_CERT": "tls_cert",
     "MONITOR_TLS_KEY": "tls_key",
     "MONITOR_RATE_LIMIT": "rate_limit_per_min",
@@ -51,7 +57,10 @@ _ENV_MAP: dict[str, str] = {
     "DISCORD_WEBHOOK": "discord_webhook",
 }
 
-_INT_FIELDS = {"port", "rate_limit_per_min", "retention_days"}
+_INT_FIELDS = {
+    "port", "rate_limit_per_min", "retention_days", "session_hours",
+    "session_idle_minutes",
+}
 _FLOAT_FIELDS = {
     "threshold_warn",
     "threshold_crit",
@@ -59,7 +68,10 @@ _FLOAT_FIELDS = {
     "recovery_margin",
     "cooldown_seconds",
 }
-_BOOL_FIELDS = {"storage_enabled"}
+_BOOL_FIELDS = {
+    "storage_enabled", "cookie_secure", "trust_proxy", "trust_cloudflare",
+    "i_know_what_im_doing",
+}
 
 
 @dataclass
@@ -73,14 +85,23 @@ class Config:
     ntfy_server: str = "https://ntfy.sh"
     discord_webhook: str = ""
 
-    # HTTP server
-    auth_token: str = ""
+    # HTTP server / authentication
+    auth_db: str = "/var/lib/server-monitor/auth.db"
     bind: str = "127.0.0.1"
     port: int = 54001
-    auth_mode: str = "bearer"
     tls_cert: str = ""
     tls_key: str = ""
     rate_limit_per_min: int = 60
+    cookie_secure: bool = False
+    trust_proxy: bool = False
+    trust_cloudflare: bool = False
+    session_hours: int = 12
+    session_idle_minutes: int = 60
+
+    # account-management commands (never persisted)
+    init_admin: str = ""
+    reset_password: str = ""
+    password_stdin: bool = False
 
     # alerts
     threshold_warn: float = 75.0
@@ -188,9 +209,14 @@ def _apply_toml(cfg: Config, data: dict[str, Any]) -> None:
         "port": ("server", "port"),
         "tls_cert": ("server", "tls_cert"),
         "tls_key": ("server", "tls_key"),
-        "auth_mode": ("server", "auth_mode"),
-        "auth_token": ("server", "auth_token"),
+        "auth_db": ("server", "auth_db"),
         "rate_limit_per_min": ("server", "rate_limit_per_min"),
+        "cookie_secure": ("server", "cookie_secure"),
+        "trust_proxy": ("server", "trust_proxy"),
+        "trust_cloudflare": ("server", "trust_cloudflare"),
+        "session_hours": ("server", "session_hours"),
+        "session_idle_minutes": ("server", "session_idle_minutes"),
+        "i_know_what_im_doing": ("server", "i_know_what_im_doing"),
         "threshold_warn": ("alerts", "threshold_warn"),
         "threshold_crit": ("alerts", "threshold_crit"),
         "threshold_emergency": ("alerts", "threshold_emergency"),
@@ -234,7 +260,15 @@ def _apply_cli(cfg: Config, args: Any) -> None:
     mapping = {
         "bind": "bind",
         "port": "port",
-        "auth_mode": "auth_mode",
+        "auth_db": "auth_db",
+        "cookie_secure": "cookie_secure",
+        "trust_proxy": "trust_proxy",
+        "trust_cloudflare": "trust_cloudflare",
+        "session_hours": "session_hours",
+        "session_idle_minutes": "session_idle_minutes",
+        "init_admin": "init_admin",
+        "reset_password": "reset_password",
+        "password_stdin": "password_stdin",
         "threshold_warn": "threshold_warn",
         "threshold_crit": "threshold_crit",
         "threshold_emergency": "threshold_emergency",
@@ -258,19 +292,9 @@ def _apply_cli(cfg: Config, args: Any) -> None:
         if value is not None:
             setattr(cfg, attr, value)
 
-    # --no-auth is a shorthand that still requires explicit confirmation.
-    if getattr(args, "no_auth", None):
-        if not getattr(args, "i_know_what_im_doing", False):
-            _fail("--no-auth requires --i-know-what-im-doing")
-        cfg.auth_mode = "none"
 
 
 def _validate(cfg: Config) -> None:
-    if cfg.auth_mode not in {"bearer", "basic", "none"}:
-        _fail("auth_mode must be one of: bearer, basic, none")
-    if cfg.auth_mode != "none" and not cfg.auth_token:
-        _fail("AUTH_TOKEN required (set MONITOR_AUTH_TOKEN, config auth_token, "
-              "or explicitly opt out with --auth-mode none)")
     if not 1 <= int(cfg.port) <= 65535:
         _fail("port must be between 1 and 65535")
     try:
@@ -293,10 +317,19 @@ def _validate(cfg: Config) -> None:
         _fail("log_level must be DEBUG, INFO, WARNING or ERROR")
     if cfg.quiet_hours and not _QUIET_RE.match(cfg.quiet_hours):
         _fail("quiet_hours must use HH:MM-HH:MM")
-    if cfg.auth_mode == "none" and not cfg.loopback \
-            and not cfg.i_know_what_im_doing:
-        _fail("auth_mode=none on a non-loopback address requires "
-              "--i-know-what-im-doing")
+    if not 1 <= int(cfg.session_hours) <= 720:
+        _fail("session_hours must be between 1 and 720")
+    if not 1 <= int(cfg.session_idle_minutes) <= int(cfg.session_hours) * 60:
+        _fail("session_idle_minutes must be positive and no longer than session_hours")
+    if cfg.tls_enabled:
+        cfg.cookie_secure = True
+    if cfg.trust_cloudflare and not cfg.trust_proxy:
+        _fail("trust_cloudflare requires trust_proxy")
+    if not cfg.loopback and not cfg.tls_enabled and not cfg.i_know_what_im_doing:
+        _fail("refusing plaintext credentials on a non-loopback bind; enable "
+              "TLS or pass --i-know-what-im-doing")
+    if cfg.init_admin and cfg.reset_password:
+        _fail("--init-admin and --reset-password are mutually exclusive")
 
 
 def default_config_path() -> Path:
@@ -325,7 +358,9 @@ def redacted(cfg: Config) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for f in fields(cfg):
         value = getattr(cfg, f.name)
-        if f.name in {"auth_token", "tg_token", "discord_webhook"}:
+        if f.name in {
+            "tg_token", "tg_chat_id", "ntfy_topic", "discord_webhook",
+        }:
             value = mask_secret(str(value))
         out[f.name] = value
     return out

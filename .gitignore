@@ -17,3 +17,5 @@ server-monitor-logs/
 dist/
 build/
 docs/dashboard.png.tmp
+.agents/
+skills-lock.json

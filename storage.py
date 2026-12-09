@@ -23,6 +23,8 @@ if TYPE_CHECKING:  # pragma: no cover
 
 log_system = get_logger("system")
 
+MAX_HISTORY_POINTS = 600
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS temperatures (
     ts INTEGER NOT NULL, sensor TEXT, label TEXT, c REAL,
@@ -71,10 +73,16 @@ class Storage:
                 candidate.parent.mkdir(parents=True, exist_ok=True)
                 conn = sqlite3.connect(str(candidate),
                                        check_same_thread=False, timeout=5)
+                conn.execute("PRAGMA busy_timeout = 5000")
+                try:
+                    conn.execute("PRAGMA journal_mode = WAL")
+                except sqlite3.Error:
+                    pass
                 conn.executescript(SCHEMA)
                 conn.commit()
                 self.conn = conn
                 self.path = str(candidate)
+                _secure_sqlite_files(candidate)
                 log_system.info("storage enabled at %s", self.path)
                 return
             except (OSError, sqlite3.Error) as exc:
@@ -134,8 +142,13 @@ class Storage:
 
     # ------------------------------------------------------------------- reads
     def history(self, hours: int = 24,
-                sensor: str | None = None) -> list[list[float]]:
-        """Return ``[[unix_ts, celsius], ...]`` for the last ``hours``."""
+                sensor: str | None = None,
+                limit: int = 5000) -> list[list[float]]:
+        """Return ``[[unix_ts, celsius], ...]`` for the last ``hours``.
+
+        This raw view is kept for callers that need every sample; the dashboard
+        uses :meth:`history_series`, which aggregates per sensor label.
+        """
         if self.conn is None:
             return []
         cutoff = int(time.time()) - max(1, int(hours)) * 3600
@@ -144,14 +157,60 @@ class Storage:
         if sensor:
             query += " AND sensor = ?"
             params.append(sensor)
-        query += " ORDER BY ts ASC"
+        query += " ORDER BY ts DESC"
+        if limit > 0:
+            query += " LIMIT ?"
+            params.append(int(limit))
         with self._lock:
             try:
                 rows = self.conn.execute(query, params).fetchall()
             except sqlite3.Error as exc:
                 log_system.warning("history query failed: %s", exc)
                 return []
+        rows.reverse()
         return [[int(row[0]), round(float(row[1]), 2)] for row in rows]
+
+    def history_series(self, hours: int = 24, sensor: str | None = None,
+                       max_points: int = MAX_HISTORY_POINTS
+                       ) -> list[dict[str, Any]]:
+        """Return downsampled series grouped by ``sensor`` and ``label``.
+
+        Aggregating in SQL keeps a 30-day request bounded instead of loading
+        every row into memory.  Each label becomes its own series so CPU cores
+        that share a driver name (``coretemp``) are not mixed into one line.
+        """
+        if self.conn is None:
+            return []
+        hours = max(1, int(hours))
+        max_points = max(10, int(max_points))
+        cutoff = int(time.time()) - hours * 3600
+        bucket = max(1, (hours * 3600) // max_points)
+        query = (
+            "SELECT (ts / ?) * ? AS bucket_ts, sensor, label, AVG(c) AS c"
+            " FROM temperatures WHERE ts >= ?"
+        )
+        params: list[Any] = [bucket, bucket, cutoff]
+        if sensor:
+            query += " AND sensor = ?"
+            params.append(sensor)
+        query += (" GROUP BY bucket_ts, sensor, label"
+                  " ORDER BY bucket_ts ASC, sensor ASC, label ASC LIMIT ?")
+        params.append(max_points * 64)
+        with self._lock:
+            try:
+                rows = self.conn.execute(query, params).fetchall()
+            except sqlite3.Error as exc:
+                log_system.warning("history series query failed: %s", exc)
+                return []
+        series: dict[tuple[str, str], dict[str, Any]] = {}
+        for row in rows:
+            key = (str(row[1] or ""), str(row[2] or ""))
+            entry = series.setdefault(key, {
+                "sensor": key[0], "label": key[1], "points": [],
+            })
+            if len(entry["points"]) < max_points:
+                entry["points"].append([int(row[0]), round(float(row[3]), 2)])
+        return list(series.values())
 
     def export_rows(self, start: str | None = None, end: str | None = None,
                     limit: int = 100_000) -> list[tuple[int, str, str, float]]:
@@ -228,6 +287,15 @@ def _parse_iso(value: str) -> float:
         return float(value)
 
 
+def _secure_sqlite_files(path: Path) -> None:
+    """Keep the database and its WAL/SHM siblings private (0600)."""
+    for candidate in (path, Path(str(path) + "-wal"), Path(str(path) + "-shm")):
+        try:
+            os.chmod(candidate, 0o600)
+        except OSError:
+            continue
+
+
 def iso_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -237,4 +305,4 @@ def iso_days_ago(days: int) -> str:
         "%Y-%m-%dT%H:%M:%SZ")
 
 
-__all__ = ["Storage", "iso_now", "iso_days_ago"]
+__all__ = ["Storage", "iso_now", "iso_days_ago", "MAX_HISTORY_POINTS"]

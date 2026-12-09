@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="{{LANG}}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0A0B0D" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#FBFBF9" media="(prefers-color-scheme: light)">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{{LOGIN_TITLE}} · Server Monitor</title>
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/theme.js"></script>
+</head>
+<body class="auth-page">
+  <main class="auth-shell">
+    <div class="auth-tools">
+      <div class="lang-switch" role="group" aria-label="Idioma" data-i18n-label="a11y.language">
+        <button type="button" data-lang="es" aria-pressed="true">ES</button>
+        <button type="button" data-lang="en" aria-pressed="false">EN</button>
+      </div>
+      <button class="icon-btn sm" type="button" data-theme-toggle aria-label="Cambiar tema">
+        <svg class="icon icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"/></svg>
+        <svg class="icon icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z"/></svg>
+      </button>
+    </div>
+    <section class="auth-card" aria-labelledby="login-title">
+      <div class="auth-brand">
+        <span class="auth-mark" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>
+        </span>
+        <div>
+          <p class="auth-eyebrow">server-monitor</p>
+          <h1 id="login-title" data-i18n="login.heading">{{LOGIN_TITLE}}</h1>
+        </div>
+      </div>
+
+      {{GUEST_HINT}}
+
+      <p class="auth-error" role="alert">{{LOGIN_ERROR}}</p>
+
+      <form class="auth-form" method="post" action="/login" autocomplete="on">
+        <input type="hidden" name="csrf_token" value="{{LOGIN_CSRF}}">
+        <input type="hidden" name="lang" id="login-lang" value="{{LANG}}">
+        <label class="field">
+          <span data-i18n="login.username">{{LOGIN_USERNAME}}</span>
+          <input type="text" name="username" autocomplete="username"
+                 autocapitalize="none" spellcheck="false" required autofocus>
+        </label>
+        <label class="field">
+          <span data-i18n="login.password">{{LOGIN_PASSWORD}}</span>
+          <input type="password" name="password" autocomplete="current-password" required>
+        </label>
+        <button class="btn primary block" type="submit" data-i18n="login.submit">{{LOGIN_SUBMIT}}</button>
+      </form>
+
+      <p class="auth-foot" data-i18n="login.foot">
+        {{LOGIN_FOOT}}
+      </p>
+    </section>
+  </main>
+  <noscript><p class="noscript" data-i18n="login.noscript">{{LOGIN_NOSCRIPT}}</p></noscript>
+  <script src="/static/i18n.js" defer></script>
+  <script src="/static/login.js" defer></script>
+</body>
+</html>
