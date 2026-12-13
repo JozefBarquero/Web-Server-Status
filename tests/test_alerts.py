@@ -61,6 +61,7 @@ def test_levels(tmp_config):
 
 
 def test_cooldown_blocks_duplicates(tmp_config):
+    tmp_config.alert_confirm_samples = 1
     engine = AlertEngine(tmp_config, channels=[])
     first = engine.evaluate([_reading(80)], now=1000)
     second = engine.evaluate([_reading(80)], now=1001)
@@ -71,6 +72,7 @@ def test_cooldown_blocks_duplicates(tmp_config):
 
 
 def test_recovery_emitted(tmp_config):
+    tmp_config.alert_confirm_samples = 1
     engine = AlertEngine(tmp_config, channels=[])
     hot = engine.evaluate([_reading(86)], now=1000)
     cool = engine.evaluate([_reading(60)], now=1001)
@@ -79,6 +81,7 @@ def test_recovery_emitted(tmp_config):
 
 
 def test_hysteresis_no_flapping(tmp_config):
+    tmp_config.alert_confirm_samples = 1
     engine = AlertEngine(tmp_config, channels=[])
     events = []
     events += engine.evaluate([_reading(76)], now=1000)
@@ -89,6 +92,7 @@ def test_hysteresis_no_flapping(tmp_config):
 
 
 def test_recovery_requires_hysteresis_margin(tmp_config):
+    tmp_config.alert_confirm_samples = 1
     engine = AlertEngine(tmp_config, channels=[])
     engine.evaluate([_reading(86)], now=1000)
     # 72 is below WARN but above warn - margin (70): stay armed, no event.
@@ -96,14 +100,49 @@ def test_recovery_requires_hysteresis_margin(tmp_config):
 
 
 def test_cooldown_delays_escalation(tmp_config):
+    tmp_config.alert_confirm_samples = 1
     engine = AlertEngine(tmp_config, channels=[])
     assert len(engine.evaluate([_reading(76)], now=1000)) == 1
     assert engine.evaluate([_reading(88)], now=1100) == []
     assert len(engine.evaluate([_reading(88)], now=1400)) == 1
 
 
+def test_confirmation_samples_suppress_single_spike(tmp_config):
+    engine = AlertEngine(tmp_config, channels=[])
+    assert engine.evaluate([_reading(80)], now=1000) == []
+    assert len(engine.evaluate([_reading(80)], now=1030)) == 1
+    assert engine.evaluate([_reading(80)], now=1060) == []
+
+
+def test_recovery_does_not_reset_cooldown(tmp_config):
+    tmp_config.alert_confirm_samples = 1
+    engine = AlertEngine(tmp_config, channels=[])
+    assert len(engine.evaluate([_reading(80)], now=1000)) == 1
+    assert len(engine.evaluate([_reading(60)], now=1010)) == 1
+    # Back in WARN immediately after a recovery: the cooldown still applies.
+    assert engine.evaluate([_reading(80)], now=1020) == []
+    # A genuine new problem can re-arm after the short recovery grace period.
+    assert len(engine.evaluate([_reading(80)], now=1075)) == 1
+
+
+def test_digest_groups_multiple_sensors(tmp_config):
+    recorder = Recorder()
+    engine = AlertEngine(tmp_config, channels=[recorder])
+    alerts = [
+        Alert("WARN", "coretemp", "Core 0", 76.0, "warm", ts=1000),
+        Alert("WARN", "coretemp", "Core 1", 77.0, "warm", ts=1000),
+        Alert("WARN", "nvme", "Composite", 80.0, "warm", ts=1000),
+    ]
+    engine.dispatch(alerts)
+    assert len(recorder.sent) == 1
+    message = recorder.sent[0].message
+    assert "3 sensors" in message
+    assert "Core 0" in message and "Composite" in message
+
+
 @responses.activate
 def test_multi_channel(tmp_config):
+    tmp_config.alert_confirm_samples = 1
     responses.add(
         responses.POST, "https://api.telegram.org/botTOKEN/sendMessage",
         json={"ok": True}, status=200,
@@ -120,6 +159,7 @@ def test_multi_channel(tmp_config):
 
 
 def test_warn_only_goes_to_telegram(tmp_config):
+    tmp_config.alert_confirm_samples = 1
     class Other(Recorder):
         name = "ntfy"
 

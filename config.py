@@ -52,6 +52,7 @@ _ENV_MAP: dict[str, str] = {
     "MONITOR_STORAGE": "storage_enabled",
     "MONITOR_CHANNELS": "channels",
     "MONITOR_QUIET_HOURS": "quiet_hours",
+    "MONITOR_ALERT_CONFIRM_SAMPLES": "alert_confirm_samples",
     "NTFY_TOPIC": "ntfy_topic",
     "NTFY_SERVER": "ntfy_server",
     "DISCORD_WEBHOOK": "discord_webhook",
@@ -59,7 +60,7 @@ _ENV_MAP: dict[str, str] = {
 
 _INT_FIELDS = {
     "port", "rate_limit_per_min", "retention_days", "session_hours",
-    "session_idle_minutes",
+    "session_idle_minutes", "alert_confirm_samples",
 }
 _FLOAT_FIELDS = {
     "threshold_warn",
@@ -109,6 +110,7 @@ class Config:
     threshold_emergency: float = 90.0
     cooldown_seconds: int = 300
     recovery_margin: float = 5.0
+    alert_confirm_samples: int = 2
     channels: list[str] = field(default_factory=lambda: ["telegram"])
     quiet_hours: str = ""
 
@@ -222,6 +224,7 @@ def _apply_toml(cfg: Config, data: dict[str, Any]) -> None:
         "threshold_emergency": ("alerts", "threshold_emergency"),
         "cooldown_seconds": ("alerts", "cooldown_seconds"),
         "recovery_margin": ("alerts", "recovery_margin"),
+        "alert_confirm_samples": ("alerts", "confirm_samples"),
         "channels": ("alerts", "channels"),
         "quiet_hours": ("alerts", "quiet_hours"),
         "tg_token": ("telegram", "token"),
@@ -274,6 +277,7 @@ def _apply_cli(cfg: Config, args: Any) -> None:
         "threshold_emergency": "threshold_emergency",
         "cooldown": "cooldown_seconds",
         "recovery_margin": "recovery_margin",
+        "alert_confirm_samples": "alert_confirm_samples",
         "quiet_hours": "quiet_hours",
         "log_dir": "log_dir",
         "log_level": "log_level",
@@ -309,6 +313,8 @@ def _validate(cfg: Config) -> None:
         _fail("cooldown must be >= 0")
     if cfg.recovery_margin < 0:
         _fail("recovery_margin must be >= 0")
+    if not 1 <= int(cfg.alert_confirm_samples) <= 10:
+        _fail("alert_confirm_samples must be between 1 and 10")
     if not 1 <= int(cfg.rate_limit_per_min) <= 100000:
         _fail("rate_limit_per_min must be >= 1")
     if not 1 <= int(cfg.retention_days) <= 36500:

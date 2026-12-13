@@ -4,6 +4,22 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [3.0.1] — 2026-12-12
+
+### Fixed
+
+- Alerts no longer flood after a threshold change: sensors crossing together
+  are delivered as one digest message per severity instead of one message per
+  sensor.
+- A recovery no longer resets the cooldown, so a sensor hovering around the
+  threshold cannot fire WARN → RECOVERY → WARN in consecutive samples. A
+  genuine new problem can re-arm after a 60 s grace period.
+- Level transitions (including CRIT/EMERGENCY and RECOVERY) require
+  `alert_confirm_samples` consecutive readings (default 2, configurable via
+  config and the admin panel) before a notification is delivered.
+- Multiple sensors crossing in the same evaluation cycle are sent as a single
+  digest message per severity instead of one message per sensor.
+
 ## [3.0.0] — 2026-12-09
 
 **Breaking:** the single shared HTTP token and `--no-auth` mode are gone.
@@ -92,6 +108,7 @@ Authentication is now account-based, persistent and multi-user.
 - A failed logout is reported in the UI instead of silently bouncing back to
   the dashboard.
 
+[3.0.1]: https://example.invalid/server-monitor/releases/3.0.1
 [3.0.0]: https://example.invalid/server-monitor/releases/3.0.0
 
 ### Security hardening

@@ -154,7 +154,8 @@ tras validar un cambio, lo persiste y lo aplica al `Config` compartido. Después
 llama a `AlertEngine.reload_channels()`. El bot de Telegram conserva una
 referencia al `Config` vivo, por lo que también adopta credenciales nuevas sin
 reiniciar. Los secretos nunca salen hacia el cliente: solo
-`{configured, overridden}`.
+`{configured, overridden}`. Si un cambio de umbral hace cruzar a varios
+sensores, el motor los agrupa en un único mensaje por severidad.
 
 La prueba rápida (`POST /api/admin/settings/test`) reutiliza los mismos
 `TelegramChannel`/`NtfyChannel`/`DiscordChannel` y el `Config` vivo, y devuelve
@@ -172,10 +173,19 @@ solo nombre, `configured`, `sent` y el motivo (`ok`, `not_configured`,
                          RECOVERY (un único evento)
 ```
 
+- **Confirmación**: un cambio de nivel debe mantenerse
+  `alert_confirm_samples` lecturas consecutivas (por defecto 2). Un pico
+  aislado no genera aviso.
 - **Cooldown**: una alerta del mismo sensor no se repite antes de
-  `cooldown_seconds`.
+  `cooldown_seconds`. La recuperación deja el cooldown armado y solo permite
+  rearmar el sensor tras una ventana de gracia de 60 s, evitando
+  WARN → RECOVERY → WARN en muestras consecutivas.
 - **Hysteresis**: para volver a OK hay que bajar de `warn - recovery_margin`.
+- **Digest**: si varios sensores cruzan en el mismo ciclo, se envía un solo
+  mensaje por severidad con la lista, no un mensaje por sensor.
 - **Quiet hours**: solo WARN se encola; CRIT/EMERGENCY siempre se envían.
+- **Cambio de umbrales**: los sensores que cruzan en el mismo ciclo se agrupan
+  en un solo mensaje por severidad; no se envía uno por sensor.
 - **Canales**: WARN → Telegram (si existe), CRIT/EMERGENCY → todos los canales
   configurados.
 

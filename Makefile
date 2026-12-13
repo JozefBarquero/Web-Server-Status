@@ -27,7 +27,7 @@ lint:
 		runtime_settings.py || true
 
 docker:
-	docker build -t server-monitor:3.0.0 .
+	docker build -t server-monitor:3.0.1 .
 
 systemd-install:
 	install -d /opt/server-monitor /etc/server-monitor /var/log/server-monitor /var/lib/server-monitor

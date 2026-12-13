@@ -1,7 +1,7 @@
 services:
   server-monitor:
     build: .
-    image: server-monitor:3.0.0
+    image: server-monitor:3.0.1
     container_name: server-monitor
     restart: unless-stopped
     env_file:

@@ -27,6 +27,8 @@ threshold_crit = 85.0
 threshold_emergency = 90.0
 cooldown_seconds = 300
 recovery_margin = 5.0
+# Consecutive samples before firing/recovering (1 disables debounce):
+confirm_samples = 2
 channels = ["telegram"]     # telegram, discord, ntfy
 quiet_hours = ""            # e.g. "02:00-08:00"
 

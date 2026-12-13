@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import argparse
 
-VERSION = "3.0.0"
+VERSION = "3.0.1"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -62,6 +62,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="seconds between repeated alerts (default: 300)")
     parser.add_argument("--recovery-margin", type=float, default=None,
                         help="hysteresis margin in Celsius (default: 5)")
+    parser.add_argument("--alert-confirm-samples", type=int, default=None,
+                        help="consecutive samples before firing/recovering (default: 2)")
     parser.add_argument("--quiet-hours", default=None, metavar="HH:MM-HH:MM",
                         help="mute non-critical alerts in this window")
     parser.add_argument("--log-dir", metavar="PATH", default=None,

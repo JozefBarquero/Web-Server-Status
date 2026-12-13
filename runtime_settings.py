@@ -39,6 +39,7 @@ VISIBLE_SETTINGS: dict[str, str] = {
     "threshold_emergency": "float",
     "cooldown_seconds": "int",
     "recovery_margin": "float",
+    "alert_confirm_samples": "int",
     "quiet_hours": "str",
     "channels": "list",
 }
@@ -152,6 +153,9 @@ def _validate_all(values: dict[str, Any]) -> None:
     cooldown = int(values["cooldown_seconds"])
     if not 0 <= cooldown <= 86400:
         raise SettingsError("cooldown_seconds must be between 0 and 86400")
+    confirm = int(values["alert_confirm_samples"])
+    if not 1 <= confirm <= 10:
+        raise SettingsError("alert_confirm_samples must be between 1 and 10")
     margin = float(values["recovery_margin"])
     if not 0 <= margin <= 50:
         raise SettingsError("recovery_margin must be between 0 and 50")

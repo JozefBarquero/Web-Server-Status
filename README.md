@@ -29,8 +29,10 @@ escritorio opcional, `customtkinter`; el resto es biblioteca estándar.
   claro/oscuro y PWA para el shell estático.
 - **Histórico** de temperatura en SQLite (opcional) o JSONL, con gráfica Canvas
   agregada por sensor y etiqueta.
-- **Alertas** WARN / CRIT / EMERGENCY con cooldown, hysteresis, recuperación,
-  quiet hours y canales Telegram, ntfy y Discord.
+- **Alertas** WARN / CRIT / EMERGENCY con confirmación de varias muestras,
+  cooldown, hysteresis, recuperación, *digest* por ciclo, quiet hours y canales
+  Telegram, ntfy y Discord. Varios sensores que cruzan a la vez generan un solo
+  mensaje resumen.
 - **Bot Telegram opcional** (`/status`, `/temp`, `/health`) con whitelist.
 - **Seguridad por defecto**: loopback, sesiones opacas, CSRF, rate limiting,
   CSP, escape de HTML y TLS con mínimo TLSv1.2.
@@ -157,10 +159,12 @@ override guardado desde /admin > CLI > entorno > TOML > defaults
 ```
 
 Los ajustes operativos editables en `/admin` (umbrales, cooldown, margen de
-recuperación, quiet hours, canales y secretos de entrega) se guardan en la
-misma base SQLite de cuentas. Los cambios se aplican en caliente al motor de
-alertas y al bot de Telegram. Los ajustes que requieren reinicio (bind, puerto,
-TLS, rutas) no se exponen en la web.
+recuperación, muestras de confirmación, quiet hours, canales y secretos de
+entrega) se guardan en la misma base SQLite de cuentas. Los cambios se aplican
+en caliente al motor de alertas y al bot de Telegram. Si un cambio de umbral
+afecta a varios sensores, se envía un único mensaje resumen por severidad.
+Los ajustes que requieren reinicio (bind, puerto, TLS, rutas) no se exponen en
+la web.
 
 El botón **Prueba rápida** de *Parámetros y alertas* envía un mensaje
 «Todo correcto» por cada canal marcado y configurado, sin exponer tokens,
@@ -191,6 +195,7 @@ threshold_crit = 85.0
 threshold_emergency = 90.0
 cooldown_seconds = 300
 recovery_margin = 5.0
+confirm_samples = 2
 channels = ["telegram"]
 quiet_hours = ""
 
@@ -231,6 +236,7 @@ level = "INFO"
 | `DISCORD_WEBHOOK` | Discord |
 | `MONITOR_CHANNELS` | Lista separada por comas |
 | `MONITOR_QUIET_HOURS` | `HH:MM-HH:MM` |
+| `MONITOR_ALERT_CONFIRM_SAMPLES` | Muestras consecutivas antes de avisar (por defecto 2) |
 | `MONITOR_STORAGE`, `MONITOR_SQLITE_PATH` | Histórico |
 | `MONITOR_LOG_DIR`, `MONITOR_LOG_LEVEL` | Logs |
 
@@ -241,7 +247,7 @@ con un warning; ya no existe autenticación por token único.
 
 ```text
 python monitor.py --help
-python monitor.py --version                                  # server-monitor 3.0.0
+python monitor.py --version                                  # server-monitor 3.0.1
 python monitor.py --init-admin admin
 python monitor.py --reset-password viewer
 python monitor.py --session-hours 24 --session-idle-minutes 30
@@ -397,9 +403,9 @@ del contenedor**; el host lo publica en loopback.
 Alternativa manual:
 
 ```bash
-docker build -t server-monitor:3.0.0 .
+docker build -t server-monitor:3.0.1 .
 docker run --rm -p 127.0.0.1:54001:54001 --env-file .env \
-  -v server-monitor-data:/var/lib/server-monitor server-monitor:3.0.0
+  -v server-monitor-data:/var/lib/server-monitor server-monitor:3.0.1
 docker exec -it <container> python monitor.py --init-admin admin
 ```
 

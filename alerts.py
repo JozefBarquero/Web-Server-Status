@@ -23,6 +23,7 @@ log_system = get_logger("system")
 
 LEVELS = ("OK", "WARN", "CRIT", "EMERGENCY")
 _SEVERITY = {level: index for index, level in enumerate(LEVELS)}
+_RECOVERY_REARM_SECONDS = 60.0
 
 @dataclass
 class SensorState:
@@ -31,6 +32,8 @@ class SensorState:
     armed: bool = True
     last_fired_ts: float = 0.0
     last_level: str = "OK"
+    pending_level: str | None = None
+    pending_count: int = 0
 
 
 @dataclass
@@ -211,8 +214,9 @@ class AlertEngine:
     # ---------------------------------------------------------------- evaluate
     def evaluate(self, readings: list[SensorReading],
                  now: float | None = None) -> list[Alert]:
-        """Return newly fired alerts.  Applies cooldown and hysteresis."""
+        """Return newly fired alerts after debounce, cooldown and hysteresis."""
         timestamp = time.time() if now is None else now
+        required = max(1, int(getattr(self.cfg, "alert_confirm_samples", 2)))
         fired: list[Alert] = []
         with self._lock:
             for reading in readings:
@@ -222,37 +226,65 @@ class AlertEngine:
                 previous = state.last_level
 
                 if level == previous:
+                    state.pending_level = None
+                    state.pending_count = 0
+                    continue
+
+                # A single noisy sample must never page anyone.  Two or more
+                # consecutive samples at the new level are required first.
+                if state.pending_level != level:
+                    state.pending_level = level
+                    state.pending_count = 1
+                else:
+                    state.pending_count += 1
+                if state.pending_count < required:
                     continue
 
                 if level == "OK":
                     recovery_limit = (self.cfg.threshold_warn
                                       - self.cfg.recovery_margin)
-                    if previous in {"WARN", "CRIT", "EMERGENCY"} \
-                            and reading.celsius <= recovery_limit:
-                        message = (
-                            f"✅ RECOVERY: {reading.sensor}/{reading.label} "
-                            f"back to {reading.celsius:.1f}°C "
-                            f"(from {previous})"
-                        )
-                        fired.append(Alert(
-                            level="RECOVERY", sensor=reading.sensor,
-                            label=reading.label, temp=reading.celsius,
-                            message=message, ts=timestamp, kind="recovery",
-                        ))
+                    if previous not in {"WARN", "CRIT", "EMERGENCY"}:
                         state.last_level = "OK"
-                        state.last_fired_ts = 0.0
-                    else:
-                        # Hysteresis band: hold the previous level so a value
-                        # hovering around the threshold cannot flap.
+                        state.pending_level = None
+                        state.pending_count = 0
                         continue
+                    if reading.celsius > recovery_limit:
+                        # Hysteresis band: hold the previous level and require
+                        # a fresh confirmation once it really cools down.
+                        state.pending_level = None
+                        state.pending_count = 0
+                        continue
+                    message = (
+                        f"✅ RECOVERY: {reading.sensor}/{reading.label} "
+                        f"back to {reading.celsius:.1f}°C "
+                        f"(from {previous})"
+                    )
+                    fired.append(Alert(
+                        level="RECOVERY", sensor=reading.sensor,
+                        label=reading.label, temp=reading.celsius,
+                        message=message, ts=timestamp, kind="recovery",
+                    ))
+                    state.last_level = "OK"
+                    # Keep the cooldown armed so the same sensor cannot fire
+                    # again on the very next noisy sample.  A genuine new
+                    # problem can still re-arm after a short grace period.
+                    state.last_fired_ts = timestamp - max(
+                        0.0, self.cfg.cooldown_seconds - _RECOVERY_REARM_SECONDS
+                    )
+                    state.pending_level = None
+                    state.pending_count = 0
                     continue
 
                 worsening = _SEVERITY[level] > _SEVERITY[previous]
                 if not worsening:
                     state.last_level = level
+                    state.pending_level = None
+                    state.pending_count = 0
                     continue
 
                 if timestamp - state.last_fired_ts < self.cfg.cooldown_seconds:
+                    # Keep the confirmed transition pending; once the cooldown
+                    # expires it fires without needing another full debounce.
                     continue
 
                 icon = {"WARN": "⚠️", "CRIT": "🚨",
@@ -267,6 +299,8 @@ class AlertEngine:
                 ))
                 state.last_level = level
                 state.last_fired_ts = timestamp
+                state.pending_level = None
+                state.pending_count = 0
         return fired
 
     def send_recovery(self, reason: str) -> None:
@@ -306,9 +340,11 @@ class AlertEngine:
         with self._lock:
             pending = self.queued_alerts
             self.queued_alerts = []
+        groups: dict[str, list[Alert]] = {}
         for alert in pending:
-            alert.message = "[delayed] " + alert.message
-            self._deliver(alert)
+            groups.setdefault(alert.level, []).append(alert)
+        for group in groups.values():
+            self._deliver_group(group, prefix="[delayed] ")
         return pending
 
     # ----------------------------------------------------------------- dispatch
@@ -317,6 +353,8 @@ class AlertEngine:
         if not alerts:
             return
         quiet = self.in_quiet_hours(now)
+        groups: dict[str, list[Alert]] = {}
+        queued = 0
         for alert in alerts:
             if self.storage is not None:
                 try:
@@ -326,9 +364,57 @@ class AlertEngine:
             if alert.kind == "threshold" and alert.level == "WARN" and quiet:
                 with self._lock:
                     self.queued_alerts.append(alert)
-                log_alerts.info("queued during quiet hours: %s", alert.message)
+                queued += 1
                 continue
+            groups.setdefault(alert.level, []).append(alert)
+        if queued:
+            log_alerts.info("queued %d WARN alert(s) during quiet hours", queued)
+        for group in groups.values():
+            self._deliver_group(group)
+
+    @staticmethod
+    def _digest_text(alerts: list[Alert], prefix: str = "") -> str:
+        level = alerts[0].level
+        icon = {
+            "WARN": "⚠️", "CRIT": "🚨", "EMERGENCY": "🔥",
+            "RECOVERY": "✅",
+        }.get(level, "ℹ️")
+        if level == "RECOVERY":
+            header = f"{icon} RECOVERY: {len(alerts)} sensors back to normal"
+        elif level == "WARN":
+            header = f"{icon} WARN: {len(alerts)} sensors at or above threshold"
+        else:
+            header = f"{icon} {level}: {len(alerts)} sensors"
+        lines = [prefix + header]
+        limit = 20
+        for alert in alerts[:limit]:
+            lines.append(
+                f"• {alert.sensor}/{alert.label}: {alert.temp:.1f}°C"
+            )
+        if len(alerts) > limit:
+            lines.append(f"… (+{len(alerts) - limit} more)")
+        text = "\n".join(lines)
+        return text if len(text) <= 1800 else text[:1790] + "…"
+
+    def _deliver_group(self, alerts: list[Alert], *, prefix: str = "") -> None:
+        if not alerts:
+            return
+        if len(alerts) == 1:
+            alert = alerts[0]
+            if prefix:
+                alert.message = prefix + alert.message
             self._deliver(alert)
+            return
+        digest = Alert(
+            level=alerts[0].level,
+            sensor="multiple",
+            label=f"{len(alerts)} sensors",
+            temp=max(alert.temp for alert in alerts),
+            message=self._digest_text(alerts, prefix),
+            ts=max(alert.ts for alert in alerts),
+            kind="digest",
+        )
+        self._deliver(digest)
 
     def _select_channels(self, alert: Alert) -> list[Channel]:
         if alert.level == "WARN":

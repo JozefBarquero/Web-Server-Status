@@ -175,10 +175,16 @@
             <input type="number" step="0.1" min="0" data-setting="recovery_margin" required>
           </label>
           <label class="field">
+            <span data-i18n="admin.confirmSamples">Muestras para confirmar</span>
+            <input type="number" step="1" min="1" max="10" data-setting="alert_confirm_samples" required>
+          </label>
+          <label class="field">
             <span data-i18n="admin.quiet">Horas silenciosas</span>
             <input type="text" data-setting="quiet_hours" placeholder="23:00-07:00">
           </label>
         </div>
+
+        <p class="muted" data-i18n="admin.thresholdHint">Los cambios de umbral se agrupan en un solo mensaje por severidad. Usa «Prueba rápida» para comprobar los canales.</p>
 
         <fieldset class="channels">
           <legend data-i18n="admin.channels">Canales de notificación</legend>
