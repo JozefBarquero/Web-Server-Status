@@ -70,6 +70,20 @@ def test_dummy_verify_is_harmless():
     dummy_verify("some password")
 
 
+def test_empty_password_still_runs_kdf(monkeypatch):
+    stored = hash_password("Strong-Pass-123")
+    calls = []
+    real_scrypt = passwords.hashlib.scrypt
+
+    def spy(*args, **kwargs):
+        calls.append(1)
+        return real_scrypt(*args, **kwargs)
+
+    monkeypatch.setattr(passwords.hashlib, "scrypt", spy)
+    assert verify_password("", stored) == (False, False)
+    assert len(calls) == 1
+
+
 def test_username_policy():
     assert validate_username("  admin  ") == "admin"
     for bad in ("ab", "has space", "ñandú", "a" * 33, ""):
@@ -115,10 +129,15 @@ def test_parse_cookies():
 
 
 def test_login_csrf_cookie_must_match(tmp_config):
-    handler = FakeHandler({"Cookie": "sm_login_csrf=abc"})
-    assert check_login_csrf(handler, "abc", tmp_config)
+    token = "a" * 32
+    handler = FakeHandler({"Cookie": f"sm_login_csrf={token}"})
+    assert check_login_csrf(handler, token, tmp_config)
     assert not check_login_csrf(handler, "nope", tmp_config)
-    assert not check_login_csrf(FakeHandler(), "abc", tmp_config)
+    assert not check_login_csrf(handler, "b" * 32, tmp_config)
+    assert not check_login_csrf(FakeHandler(), token, tmp_config)
+    assert not check_login_csrf(
+        FakeHandler({"Cookie": "sm_login_csrf=%C3%B1" * 32}), "ñ" * 32, tmp_config
+    )
 
 
 def test_secure_cookies_tls_and_proxy(tmp_config):
@@ -211,12 +230,18 @@ def test_require_role():
         require_role(None, "viewer")
 
 
+CSRF_TOKEN = "c" * 43
+
+
 def test_require_csrf_for_sessions():
-    principal = Principal(1, "u", "U", "admin", csrf_token="csrf")
-    handler = FakeHandler({"X-CSRF-Token": "csrf"}, command="POST")
+    principal = Principal(1, "u", "U", "admin", csrf_token=CSRF_TOKEN)
+    handler = FakeHandler({"X-CSRF-Token": CSRF_TOKEN}, command="POST")
     require_csrf(handler, Config(), principal)
     with pytest.raises(AuthError):
         require_csrf(FakeHandler({"X-CSRF-Token": "bad"}, command="POST"),
+                     Config(), principal)
+    with pytest.raises(AuthError):
+        require_csrf(FakeHandler({"X-CSRF-Token": "ñ" * 43}, command="POST"),
                      Config(), principal)
 
 
@@ -228,9 +253,9 @@ def test_require_csrf_exempts_api_tokens():
 def test_require_csrf_accepts_origin_with_different_scheme():
     # Reverse proxies terminate TLS, so the app may believe it is plaintext
     # while the browser's Origin is https.  Same host must still be accepted.
-    principal = Principal(1, "u", "U", "admin", csrf_token="csrf")
+    principal = Principal(1, "u", "U", "admin", csrf_token=CSRF_TOKEN)
     handler = FakeHandler({
-        "X-CSRF-Token": "csrf",
+        "X-CSRF-Token": CSRF_TOKEN,
         "Host": "monitor.example.com",
         "Origin": "https://monitor.example.com",
     }, command="POST")
@@ -238,15 +263,16 @@ def test_require_csrf_accepts_origin_with_different_scheme():
 
 
 def test_require_csrf_rejects_foreign_origin():
-    principal = Principal(1, "u", "U", "admin", csrf_token="csrf")
+    principal = Principal(1, "u", "U", "admin", csrf_token=CSRF_TOKEN)
     for origin in (
         "https://evil.example",
         "http://monitor.example.com.evil.example",
         "null",
         "ftp://monitor.example.com",
+        "http://[",
     ):
         handler = FakeHandler({
-            "X-CSRF-Token": "csrf",
+            "X-CSRF-Token": CSRF_TOKEN,
             "Host": "monitor.example.com",
             "Origin": origin,
         }, command="POST")

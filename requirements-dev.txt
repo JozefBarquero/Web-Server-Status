@@ -1,5 +1,5 @@
 -r requirements.txt
-pytest>=7.4
-pytest-cov>=4.1
-freezegun>=1.2
-responses>=0.24
+pytest==9.2.0
+pytest-cov==7.1.0
+freezegun==1.5.5
+responses==0.26.3

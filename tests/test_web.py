@@ -85,6 +85,31 @@ def test_login_csrf_is_required(base_url):
     assert response.status_code == 403
 
 
+def test_login_rejects_non_ascii_csrf(base_url):
+    session = _session()
+    session.get(f"{base_url}/login", timeout=5)
+    response = session.post(
+        f"{base_url}/login",
+        data={"username": "admin", "password": "x", "csrf_token": "ñ" * 32},
+        timeout=5,
+    )
+    assert response.status_code == 403
+
+
+def test_login_replaces_non_ascii_cookie_nonce(base_url):
+    response = requests.get(
+        f"{base_url}/login",
+        headers={"Cookie": "sm_login_csrf=%D0%B4"},
+        timeout=5,
+    )
+    assert response.status_code == 200
+    match = re.search(r'name="csrf_token" value="([^"]+)"', response.text)
+    assert match
+    assert match.group(1).isascii()
+    assert "Set-Cookie" in response.headers
+    assert "sm_login_csrf=%D0%B4" not in response.headers["Set-Cookie"]
+
+
 def test_login_csrf_is_stable_across_tabs(base_url):
     session = _session()
     first = session.get(f"{base_url}/login", timeout=5)
@@ -170,6 +195,7 @@ def test_session_cookie_is_httponly(base_url):
     assert "HttpOnly" in cookie
     assert "SameSite=Lax" in cookie
     assert "Path=/" in cookie
+    assert response.headers.get("Cache-Control") == "no-store"
 
 
 def test_logout_clears_session(base_url, login_as):
@@ -215,6 +241,25 @@ def test_logout_rejects_foreign_origin(base_url, login_as):
     assert session.get(f"{base_url}/", timeout=5).status_code == 200
 
 
+def test_logout_rejects_malformed_origin_and_non_ascii_csrf(base_url, login_as):
+    session = _session()
+    login_as(session, base_url, "admin", "Admin-Password-123")
+    csrf = _csrf(session, base_url)
+    malformed_origin = session.post(
+        f"{base_url}/logout",
+        headers={"X-CSRF-Token": csrf, "Origin": "http://["},
+        json={}, timeout=5,
+    )
+    assert malformed_origin.status_code == 403
+    non_ascii = session.post(
+        f"{base_url}/logout",
+        headers={"X-CSRF-Token": "ñ" * 43},
+        json={}, timeout=5,
+    )
+    assert non_ascii.status_code == 403
+    assert session.get(f"{base_url}/api/me", timeout=5).status_code == 200
+
+
 def test_https_proxy_marks_cookies_secure_and_sends_hsts(base_url, tmp_config):
     tmp_config.trust_proxy = True
     proxied = requests.get(
@@ -228,6 +273,21 @@ def test_https_proxy_marks_cookies_secure_and_sends_hsts(base_url, tmp_config):
     plain = requests.get(f"{base_url}/login", timeout=5)
     assert "Strict-Transport-Security" not in plain.headers
     assert "Secure" not in plain.headers["Set-Cookie"]
+
+
+def test_https_proxy_sends_hsts_on_admin_api_and_errors(base_url, tmp_config,
+                                                         login_as):
+    tmp_config.trust_proxy = True
+    session = _session()
+    login_as(session, base_url, "admin", "Admin-Password-123")
+    headers = {"X-Forwarded-Proto": "https"}
+    ok = session.get(f"{base_url}/api/admin/users", headers=headers, timeout=5)
+    assert ok.status_code == 200
+    assert ok.headers.get("Strict-Transport-Security")
+    bad = session.get(f"{base_url}/api/logs?source=bogus", headers=headers,
+                      timeout=5)
+    assert bad.status_code == 400
+    assert bad.headers.get("Strict-Transport-Security")
 
 
 def test_logout_behind_https_proxy_clears_secure_cookie(base_url, tmp_config):
@@ -485,6 +545,24 @@ def test_admin_settings_reject_invalid_thresholds(base_url, login_as):
         json={"set": {"threshold_warn": 95}, "reset": []},
     )
     assert response.status_code == 400
+
+
+def test_admin_settings_reject_internal_ntfy_server(base_url, login_as):
+    session = _session()
+    login_as(session, base_url, "admin", "Admin-Password-123")
+    csrf = _csrf(session, base_url)
+    for server in (
+        "http://127.0.0.1:8080",
+        "https://127.0.0.1:8080",
+        "https://169.254.169.254",
+        "https://localhost",
+    ):
+        response = session.post(
+            f"{base_url}/api/admin/settings",
+            headers={"X-CSRF-Token": csrf}, timeout=5,
+            json={"set": {"ntfy_server": server}, "reset": []},
+        )
+        assert response.status_code == 400, (server, response.text)
 
 
 @responses.activate
@@ -784,6 +862,35 @@ def test_security_headers(base_url, auth_headers):
     csp = response.headers["Content-Security-Policy"]
     assert "script-src 'self'" in csp
     assert "script-src 'self' 'unsafe-inline'" not in csp
+    assert "Server" not in response.headers
+
+
+def test_unsupported_method_has_security_headers(base_url):
+    parsed = base_url.split(":")
+    host = parsed[1].replace("//", "")
+    port = int(parsed[2])
+    with socket_create(host, port) as raw:
+        raw.sendall(
+            b"TRACE / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+        )
+        data = b""
+        while True:
+            chunk = raw.recv(4096)
+            if not chunk:
+                break
+            data += chunk
+    head = data.split(b"\r\n\r\n", 1)[0].decode("latin1")
+    assert head.startswith("HTTP/1.1 501")
+    lower = head.lower()
+    for header in (
+        "x-content-type-options:",
+        "x-frame-options:",
+        "referrer-policy:",
+        "content-security-policy:",
+        "permissions-policy:",
+    ):
+        assert header in lower
+    assert "\r\nserver:" not in lower
 
 
 def test_concurrent_requests(base_url, auth_headers):
@@ -873,6 +980,21 @@ def test_tls_handshake(tmp_config, server_factory, tls_cert):
     with socket_create(parsed[0], int(parsed[1])) as raw:
         with context.wrap_socket(raw) as tls:
             assert tls.version() in {"TLSv1.2", "TLSv1.3"}
+
+
+def test_tls_stalled_handshake_does_not_block_requests(tmp_config,
+                                                       server_factory,
+                                                       tls_cert):
+    cert, key = tls_cert
+    _, url = server_factory(tmp_config, certfile=cert, keyfile=key)
+    parsed = url.replace("https://", "").split(":")
+    stalled = socket_create(parsed[0], int(parsed[1]))
+    try:
+        time.sleep(0.2)
+        response = requests.get(f"{url}/healthz", verify=False, timeout=3)
+        assert response.status_code == 200
+    finally:
+        stalled.close()
 
 
 def socket_create(host: str, port: int):

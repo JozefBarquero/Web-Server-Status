@@ -77,6 +77,7 @@ class Routes:
 
     # ------------------------------------------------------------------ entry
     def handle(self, handler: Any) -> None:
+        handler._hsts = hsts_enabled(self.cfg, handler)
         head_only = handler.command == "HEAD"
         method = handler.command.upper()
 

@@ -1,12 +1,15 @@
 """Threshold alert engine with cooldown, hysteresis, recovery and channels."""
 from __future__ import annotations
 
+import ipaddress
 import json
+import socket
 import threading
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, time as dtime
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlparse
 
 import requests
 
@@ -98,6 +101,41 @@ class TelegramChannel(Channel):
         return False
 
 
+def _resolve_host_ips(host: str, port: int
+                      ) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
+    infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    addresses = []
+    for info in infos:
+        try:
+            addresses.append(ipaddress.ip_address(info[4][0]))
+        except ValueError:
+            continue
+    return addresses
+
+
+def _validated_ntfy_server(server: str) -> str:
+    parsed = urlparse(server)
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if parsed.scheme != "https" or not parsed.netloc \
+            or parsed.username or parsed.password \
+            or parsed.query or parsed.fragment or not host:
+        raise ValueError("invalid ntfy server URL")
+    if host == "localhost" or host.endswith((".localhost", ".local", ".internal")) \
+            or ("." not in host and ":" not in host):
+        raise ValueError("ntfy server must be a public hostname")
+    try:
+        port = parsed.port or 443
+    except ValueError as exc:
+        raise ValueError("invalid ntfy server port") from exc
+    try:
+        addresses = _resolve_host_ips(host, port)
+    except OSError as exc:
+        raise ValueError("ntfy server host cannot be resolved") from exc
+    if not addresses or any(not address.is_global for address in addresses):
+        raise ValueError("ntfy server must resolve to a public address")
+    return server.rstrip("/")
+
+
 class NtfyChannel(Channel):
     name = "ntfy"
 
@@ -109,7 +147,12 @@ class NtfyChannel(Channel):
         if not self.topic:
             log_alerts.warning("ntfy disabled: topic missing")
             return False
-        url = f"{self.server}/{self.topic}"
+        try:
+            server = _validated_ntfy_server(self.server)
+        except ValueError as exc:
+            log_alerts.error("ntfy delivery blocked: %s", exc)
+            return False
+        url = f"{server}/{self.topic}"
         headers = {
             "Title": f"Server monitor {alert.level}",
             "Priority": "urgent" if alert.level in {"CRIT", "EMERGENCY"} else "default",
@@ -120,6 +163,7 @@ class NtfyChannel(Channel):
             response = requests.post(
                 url, data=alert.message.encode("utf-8"),
                 headers=headers, timeout=5,
+                allow_redirects=False, verify=True,
             )
             if 200 <= response.status_code < 300:
                 return True

@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Iterable
 from logger import get_logger
 from passwords import (
     dummy_verify, hash_password, validate_password, validate_username,
-    verify_password,
+    verify_password, warm_dummy_hash,
 )
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -162,6 +162,7 @@ class AuthDB:
         self.purge_expired_sessions()
         self._last_purge = time.time()
         self.ensure_guest()
+        warm_dummy_hash()
 
     # --------------------------------------------------------------- lifecycle
     def _open(self, preferred: Path) -> None:
@@ -598,6 +599,8 @@ class AuthDB:
         label = (name or "").strip()
         if not label or len(label) > API_TOKEN_NAME_MAX:
             raise ValueError(f"token name must be 1-{API_TOKEN_NAME_MAX} characters")
+        if any(ord(char) < 32 for char in label):
+            raise ValueError("token name contains control characters")
         if expires_days is not None:
             expires_days = int(expires_days)
             if not 1 <= expires_days <= 3650:

@@ -33,7 +33,7 @@ class HTTPRequestError(Exception):
 def send_headers(handler: Any, *, hsts: bool = False) -> None:
     for name, value in SECURITY_HEADERS.items():
         handler.send_header(name, value)
-    if hsts:
+    if hsts or getattr(handler, "_hsts", False):
         handler.send_header(
             "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
         )

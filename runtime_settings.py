@@ -13,6 +13,7 @@ ever reports whether they are configured.
 from __future__ import annotations
 
 import functools
+import ipaddress
 import json
 import math
 import re
@@ -120,6 +121,27 @@ def _validate_url(value: str, key: str, *, allow_http: bool = True) -> str:
     return value.rstrip("/")
 
 
+def _validate_ntfy_server(value: str) -> str:
+    server = _validate_url(value, "ntfy_server", allow_http=False)
+    parsed = urlparse(server)
+    if parsed.query or parsed.fragment:
+        raise SettingsError("ntfy_server must not contain a query or fragment")
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host:
+        raise SettingsError("ntfy_server must name a host")
+    if host == "localhost" or host.endswith((".localhost", ".local", ".internal")) \
+            or ("." not in host and ":" not in host):
+        raise SettingsError("ntfy_server must use a public hostname")
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        if not address.is_global:
+            raise SettingsError("ntfy_server must resolve to a public address")
+    return server
+
+
 def _validate_secret(key: str, value: str) -> str:
     if len(value) > 512:
         raise SettingsError(f"{key} is too long")
@@ -130,7 +152,7 @@ def _validate_secret(key: str, value: str) -> str:
     if key == "ntfy_topic" and value and not _NTFY_TOPIC_RE.match(value):
         raise SettingsError("ntfy topic contains invalid characters")
     if key == "ntfy_server":
-        return _validate_url(value, key, allow_http=True)
+        return _validate_ntfy_server(value)
     if key == "discord_webhook" and value:
         parsed = urlparse(value)
         host = (parsed.hostname or "").lower()

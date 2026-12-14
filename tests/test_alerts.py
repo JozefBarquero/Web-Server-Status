@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from datetime import datetime
+from ipaddress import ip_address
 
+import pytest
 import requests
 import responses
 
@@ -18,6 +20,14 @@ from alerts import (
     send_telegram,
 )
 from collectors import SensorReading
+
+
+@pytest.fixture(autouse=True)
+def _public_ntfy_dns(monkeypatch):
+    monkeypatch.setattr(
+        alerts, "_resolve_host_ips",
+        lambda host, port: [ip_address("93.184.216.34")],
+    )
 
 
 class Recorder(Channel):
@@ -46,6 +56,50 @@ def test_ntfy_failure_redacts_topic_in_logs(monkeypatch):
     assert channel.send(alert) is False
     assert messages
     assert all(topic not in message for message in messages)
+
+
+def test_ntfy_blocks_non_public_resolution(monkeypatch):
+    monkeypatch.setattr(
+        alerts, "_resolve_host_ips",
+        lambda host, port: [ip_address("127.0.0.1")],
+    )
+
+    def fail_http(*args, **kwargs):
+        raise AssertionError("HTTP called")
+
+    monkeypatch.setattr(alerts.requests, "post", fail_http)
+    assert NtfyChannel("topic", "https://internal.example").send(
+        Alert("WARN", "cpu", "Core", 80.0, "hot")
+    ) is False
+
+
+def test_ntfy_blocks_plain_http_and_literal_private_hosts():
+    alert = Alert("WARN", "cpu", "Core", 80.0, "hot")
+    for server in (
+        "http://ntfy.sh",
+        "https://127.0.0.1",
+        "https://[::1]",
+        "https://localhost",
+    ):
+        assert NtfyChannel("topic", server).send(alert) is False
+
+
+def test_ntfy_disables_redirects(monkeypatch):
+    captured = {}
+
+    class Response:
+        status_code = 200
+
+    def fake_post(url, **kwargs):
+        captured.update(kwargs)
+        return Response()
+
+    monkeypatch.setattr(alerts.requests, "post", fake_post)
+    assert NtfyChannel("topic", "https://ntfy.sh").send(
+        Alert("WARN", "cpu", "Core", 80.0, "hot")
+    ) is True
+    assert captured["allow_redirects"] is False
+    assert captured["verify"] is True
 
 
 def _reading(value: float, label: str = "Core 0") -> SensorReading:

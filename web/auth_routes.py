@@ -11,7 +11,7 @@ from web.auth import (
     LOGIN_CSRF_COOKIE, Principal, check_login_csrf, clear_session_cookie,
     get_client_ip, hsts_enabled, issue_login_csrf, login_csrf_cookie,
     parse_cookies, rate_limit_key, reset_rate_limit_key, secure_cookies,
-    session_cookie,
+    session_cookie, valid_login_nonce,
 )
 from web.http_utils import (
     HTTPRequestError, json_response, parse_json, redirect, send,
@@ -60,12 +60,6 @@ def _safe_log(value: str, limit: int = 48) -> str:
     return cleaned[:limit]
 
 
-def _valid_login_nonce(value: str) -> bool:
-    return bool(value) and len(value) <= 128 and all(
-        char.isalnum() or char in "-_" for char in value
-    )
-
-
 class AuthAPI:
     def __init__(self, cfg: "Config", authdb: "AuthDB") -> None:
         self.cfg = cfg
@@ -88,7 +82,7 @@ class AuthAPI:
         existing = parse_cookies(
             handler.headers.get("Cookie", "")
         ).get(LOGIN_CSRF_COOKIE, "")
-        csrf = existing if _valid_login_nonce(existing) \
+        csrf = existing if valid_login_nonce(existing) \
             else issue_login_csrf(handler, self.cfg)
         rendered = self._template()
         rendered = rendered.replace("{{LANG}}", lang)
@@ -200,6 +194,7 @@ class AuthAPI:
             handler, 303, b"", extra={
                 "Location": "/",
                 "Set-Cookie": [cookie, _lang_cookie(lang)],
+                "Cache-Control": "no-store",
             },
             head_only=head_only, hsts=hsts_enabled(self.cfg, handler),
         )

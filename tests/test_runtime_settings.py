@@ -82,9 +82,22 @@ def test_secret_url_validation(tmp_config, authdb):
     with pytest.raises(SettingsError):
         settings.update({"set": {"discord_webhook": "http://evil.example/x"},
                          "reset": []})
-    with pytest.raises(SettingsError):
-        settings.update({"set": {"ntfy_server": "ftp://example"},
-                         "reset": []})
+    for bad in (
+        "ftp://example",
+        "http://ntfy.sh",
+        "https://127.0.0.1",
+        "https://[::1]",
+        "https://169.254.169.254",
+        "https://localhost",
+        "https://printer.local",
+        "https://ntfy.sh/?x=1",
+    ):
+        with pytest.raises(SettingsError):
+            settings.update({"set": {"ntfy_server": bad}, "reset": []})
+    accepted = settings.update({
+        "set": {"ntfy_server": "https://ntfy.example.com/base"}, "reset": []
+    })
+    assert accepted["secrets"]["ntfy_server"]["overridden"] is True
 
 
 def test_attach_reloads_channels(tmp_config, authdb):

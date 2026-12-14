@@ -161,10 +161,30 @@ def test_api_token_validation(authdb, admin_user):
     with pytest.raises(ValueError):
         authdb.create_api_token(admin_user["id"], "")
     with pytest.raises(ValueError):
+        authdb.create_api_token(admin_user["id"], "name\nforged", 7)
+    with pytest.raises(ValueError):
         authdb.create_api_token(admin_user["id"], "name", 0)
     token, metadata = authdb.create_api_token(admin_user["id"], "name", 7)
     assert metadata["expires_at"] > metadata["created_at"]
     assert authdb.verify_api_token("not-a-token") is None
+
+
+def test_empty_password_timing_parity(authdb, viewer_user, monkeypatch):
+    import passwords
+    passwords.dummy_verify("warm")
+    calls = []
+    real_scrypt = passwords.hashlib.scrypt
+
+    def spy(*args, **kwargs):
+        calls.append(1)
+        return real_scrypt(*args, **kwargs)
+
+    monkeypatch.setattr(passwords.hashlib, "scrypt", spy)
+    assert authdb.verify_credentials("viewer", "") is None
+    assert len(calls) == 1
+    calls.clear()
+    assert authdb.verify_credentials("missing", "") is None
+    assert len(calls) == 1
 
 
 def test_settings_overrides_roundtrip(authdb, admin_user):

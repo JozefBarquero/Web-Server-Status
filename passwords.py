@@ -120,7 +120,7 @@ def verify_password(password: str, stored: str) -> tuple[bool, bool]:
     The second element is ``True`` when the stored parameters are weaker than
     the current defaults, or when the hash format is older.
     """
-    if not isinstance(password, str) or not password:
+    if not isinstance(password, str):
         return False, False
     parsed = parse_hash(stored)
     if parsed is None:
@@ -143,8 +143,8 @@ def verify_password(password: str, stored: str) -> tuple[bool, bool]:
     return ok, needs_rehash
 
 
-def dummy_verify(password: str) -> None:
-    """Spend the same time as a real verification for unknown usernames."""
+def warm_dummy_hash() -> None:
+    """Build the dummy hash once so the first unknown login is not slower."""
     global _dummy_hash
     if _dummy_hash is None:
         with _dummy_lock:
@@ -152,7 +152,13 @@ def dummy_verify(password: str) -> None:
                 _dummy_hash = hash_password(
                     "dummy-password-that-is-never-valid", n=SCRYPT_N
                 )
-    verify_password(password or "x", _dummy_hash)
+
+
+def dummy_verify(password: str) -> None:
+    """Spend the same time as a real verification for unknown usernames."""
+    warm_dummy_hash()
+    assert _dummy_hash is not None
+    verify_password(password if isinstance(password, str) else "", _dummy_hash)
 
 
 def validate_username(username: str) -> str:
@@ -191,7 +197,7 @@ def generate_password(length: int = 24) -> str:
 
 
 __all__ = [
-    "hash_password", "verify_password", "dummy_verify", "validate_username",
-    "validate_password", "generate_password", "parse_hash",
-    "MIN_PASSWORD_LENGTH", "MAX_PASSWORD_LENGTH", "SCRYPT_N",
+    "hash_password", "verify_password", "dummy_verify", "warm_dummy_hash",
+    "validate_username", "validate_password", "generate_password",
+    "parse_hash", "MIN_PASSWORD_LENGTH", "MAX_PASSWORD_LENGTH", "SCRYPT_N",
 ]
